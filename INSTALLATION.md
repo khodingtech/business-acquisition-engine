@@ -1,0 +1,14 @@
+# Windows 11
+
+Use a private folder outside synced storage. Install Node.js 24 LTS with npm and Astral uv. Run PowerShell from the extracted repository root. uv downloads Python 3.12 if needed.
+
+~~~powershell
+node --version
+uv --version
+.\scripts\install.ps1
+.\scripts\start.ps1
+~~~
+
+Open http://127.0.0.1:8000 on the same computer. Complete first setup immediately on a trusted account. Use Ctrl+C to stop. Start with the same command after reboot. Run one process only. The migration runs on every startup. If a port is occupied, stop the conflicting process before retrying. Do not expose a LAN address or use a public tunnel.
+
+For another data file, set $env:KH_DB = 'data/restored.db' before startup. Keep using this variable in new terminals to use that file. See DATABASE.md.

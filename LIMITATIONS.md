@@ -1,0 +1,9 @@
+# Development build boundaries
+
+- Windows installation, target hardware resource use, live authorised site behaviour, full accessibility and independent security review await validation. One trusted operator per database. No roles, demo mode or tenant isolation within a file.
+- Local file and manual discovery only. Up to 500 rows within the request size cap. Normalised name and location detect exact matches. Review spelling variants manually. No merges, external directories, contact verification or post-save business correction beyond stage and contact.
+- Audits request one standard-port IPv4 page, at most 512 KB of uncompressed HTML. No browser rendering, crawler, competitor or social analysis. DNS resolution depends on the OS. Redirects are recorded without following. A missing tag describes the returned markup only. No alternate HTTPS probe.
+- Three fixed recommendation rules. Coverage measures input availability, not independent evidence quality. Scores can be driven by a single factor. Weights and services are not editable. Pipeline is a searchable list. The latest 100 activity entries per business drive visible document links and proposal suggestions. Reopen a profile after new evidence to refresh draft suggestions.
+- Verify every document before use. Basic PDF fonts have limited Unicode support. No line items, tax engine, electronic approval signature, account reconciliation, recurring invoices, profitability or advanced reports. No automated consent management, deletion, call scripts or sending.
+- Two one-time automation types. No pause, dependency graphs, event triggers, recurring triggers, push notifications, remote execution or job detail reports. Refresh the jobs view for updates.
+- Tests use a sequential integration dataset. Component-specific unit tests and a full Windows acceptance run remain open. The browser test requires a local Chromium binary or Playwright browser install.

@@ -1,0 +1,14 @@
+# SQLite operations
+
+Alembic revision 001 defines owner, business, activity, job, document and payment. The business identity combines normalised name and location. Business IDs connect the history, queue and documents. Payments reference invoices. Amounts use integer cents. SQLite uses WAL and five seconds of lock waiting. Timestamps use UTC, schedules use epoch seconds.
+
+Stop the app before restoration. These commands use the default path. Choose unused destinations. Never overwrite the active database.
+
+~~~powershell
+.\.venv\Scripts\python.exe scripts/snapshot.py data/local.db data/backup.db
+.\.venv\Scripts\python.exe scripts/snapshot.py data/backup.db data/restored.db
+$env:KH_DB = 'data/restored.db'
+.\scripts\start.ps1
+~~~
+
+Wait for Verified after each copy. The SQLite backup API copies committed records, clears the session and checks integrity and foreign keys. Only restore trusted files. Check records after signing in. Remove-Item Env:KH_DB in PowerShell switches future launches back to the original. Backups contain confidential information. Protect with OS encryption and restrict folder access.

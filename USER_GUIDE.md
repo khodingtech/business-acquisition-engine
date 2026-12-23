@@ -1,0 +1,9 @@
+# First workflow
+
+1. Create the local account with your agency name and a unique long password. Refreshing clears the browser token.
+2. In Businesses, preview manual entry or upload a UTF-8 CSV with header name,location,industry,contact,url,source. JSON uses an array of objects with string fields. Only name is required. Supply town and province in location and include a full public URL without query parameters. Use business contact channels only. Review duplicate labels before saving ready rows. Correct errors in the source file.
+3. Search for a business, open it, and update its stage, contact or notes. Only audit websites for which permission and site terms allow this request. Inspect Website entries in Activity. A link or metadata observation describes the returned HTML at that time.
+4. Enter your 0–100 ratings with reasoning. Blank ratings become unknown. Scoring weights are digital 30, fit 25, commercial 20, contact 15 and region 10. Each observed service issue contributes 50 digital points up to 100. A supplied contact gives 100 contact points without verifying reachability. Available weights are renormalised. Coverage is their sum. Read score entries as relative prioritisation only. The directory sorts by latest score. Missing evidence can produce low-coverage high scores.
+5. Choose a document type. Edit the content before saving. Fill scope, delivery, terms and expiry. Confirm evidence remains current. Enter amounts with a decimal point. Each save creates another numbered record. Download from the business. Outreach remains a draft. No communication leaves the app.
+6. Schedule a reminder or score run. Review Automations and refresh for results. Reminders appear in the business timeline on completion.
+7. Approve invoices individually. In Finance, record payments already received using distinct references. Outstanding equals invoiced less recorded payments. Overview shows current stage counts and recorded receipts.

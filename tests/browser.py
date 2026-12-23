@@ -230,14 +230,20 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
                 click("Download " + ext)
             assert artifact.value.path().stat().st_size > 100
         click("All audits")
-        click("Overview")
+        # The dashboard can render cached counts before its refresh finishes.
+        with page.expect_response("**/api/breakdown") as refreshed:
+            click("Overview")
+        assert refreshed.value.ok
+        expect(page.get_by_role("button", name="Overview")).to_be_enabled()
         metric("Businesses", "100")
         import sqlite3
 
         with sqlite3.connect(os.environ["KH_DB"]) as db:
             db.execute("update owner set expires=0")
         db.close()
-        click("Overview")
+        with page.expect_response("**/api/overview") as expired:
+            click("Overview")
+        assert expired.value.status == 401
         expect(page.get_by_role("button", name="Sign in")).to_be_visible()
         assert not errors, errors
         browser.close()

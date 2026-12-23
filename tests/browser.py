@@ -153,6 +153,11 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
                 dict(name=name, mimeType="text/plain", buffer=content.encode())
             )
 
+        upload("test.csv", "name\nSynthetic preview")
+        expect(page.get_by_role("button", name="Save ready records")).to_be_visible()
+        upload("test.csv", "bad")
+        expect(page.get_by_role("status")).to_contain_text("Invalid file")
+        expect(page.get_by_role("button", name="Save ready records")).to_have_count(0)
         upload("test.csv", "name,location\nSynthetic,\nOther,TestTown")
         expect(page.get_by_text("Duplicate", exact=False)).to_be_visible()
         click("Save ready records")
@@ -170,6 +175,16 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         expect(page.get_by_role("button", name="Other")).to_be_visible()
         expect(page.get_by_role("button", name="Synthetic")).to_have_count(0)
         click("Sign out")
+        expect(page.get_by_role("button", name="Sign in")).to_be_visible()
+        fill("Password (12+ characters)", "Synthetic-only-123")
+        click("Sign in")
+        metric("Businesses", "51")
+        import sqlite3
+
+        with sqlite3.connect(os.environ["KH_DB"]) as db:
+            db.execute("update owner set expires=0")
+        db.close()
+        click("Overview")
         expect(page.get_by_role("button", name="Sign in")).to_be_visible()
         assert not errors, errors
         browser.close()

@@ -1,6 +1,6 @@
 # Day 1 · Foundation verification
 
-**Open.** Published version 0.1.0 at f5f31d0686035d29c92de28ea8fec0ec304b848e. Local changes are unreleased. No 0.1.1 tag or version bump. Budget R0. Target release 1 January 2027.
+Development milestone 0.1.1. The original baseline was f5f31d0. The Windows [verification of b257571](https://github.com/khodingtech/business-acquisition-engine/actions/runs/51338831909) passed including start.ps1, installation, browser restart and first-run database creation. The local 0.1.1 suite passed 18 pytest cases and the production build. See TESTING.md for benchmark methodology. The release tag requires fresh Windows CI. Budget R0. Deadline 1 January 2027.
 
 ## Evidence
 
@@ -15,4 +15,4 @@
 
 ## Remaining gates
 
-Run the changed Windows workflow and the clean Windows 11 laptop steps in [README](README.md). Verify the actual startup script, restart, responsiveness and memory use on the target i5 with 8 GB. Review the outstanding Python advisory and rerun the audits. Only after those gates pass should the version be raised to 0.1.1 and its lockfile refreshed. Follow [limitations](LIMITATIONS.md) for broader MVP gaps. No v1.0 acceptance is implied.
+The founder laptop check and production security acceptance remain open. See README.md for Windows commands, SECURITY.md for advisory sources and LIMITATIONS.md for remaining scope. Recheck patched versions before production. Development verification does not imply production approval.

@@ -308,3 +308,26 @@ def test_payment_validation(business_record):
         r = client.post(f"/api/payment/{n}", json=dict(reference=ref, amount="0.01"))
         assert r.status_code == (200 if ref == " A " else 400)
     assert client.get("/api/overview").json()["received"] == 1
+
+
+def test_whitespace_and_pdf_safety(business_record, monkeypatch):
+    assert (
+        client.post("/api/document/1", json=dict(kind="Proposal", body=" ")).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/jobs/1",
+            json=dict(
+                kind="Score", note=" ", request="empty-key", due="2026-01-01T10:00"
+            ),
+        ).status_code
+        == 400
+    )
+    from PIL import Image
+
+    monkeypatch.setattr(
+        Image, "open", lambda *args, **kw: pytest.fail("Unexpected image read")
+    )
+    n = post("document/1", kind="Proposal", body='<img src="untrusted.tiff"/>')
+    assert client.get(f"/api/pdf/{n}").content.startswith(b"%PDF")

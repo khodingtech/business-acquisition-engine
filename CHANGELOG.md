@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased · Day 1 verification of 0.1.0
+## 0.1.1 · Day 1 development milestone
+
+- Added isolated benchmarking and documented the unresolved Pillow advisory.
 
 - Fixed website requests by using HTTPX Client.stream with hostname verification, pinned IPv4, disabled redirects and no environment proxy. The test now substitutes only the HTTP transport.
 - Rejected invalid record identifiers, empty normalised names, blank documents, payment references and task notes. Conflicting reuse of a task key returns HTTP 409.

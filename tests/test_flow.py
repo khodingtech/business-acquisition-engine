@@ -1,4 +1,4 @@
-import os, tempfile
+import os, tempfile, pytest
 from pathlib import Path
 
 tmp = tempfile.TemporaryDirectory()
@@ -17,6 +17,33 @@ def check():
         assert not c.exec_driver_sql("pragma foreign_key_check").all()
 
 
+@pytest.fixture(autouse=True)
+def reset_database():
+    # Only the suite-owned temporary file may be reset.
+    assert Path(engine.url.database).resolve() == Path(tmp.name).resolve() / "test.db"
+    engine.dispose()
+    Path(engine.url.database).unlink(missing_ok=True)
+    migrate()
+    client.headers.pop("Authorization", None)
+    yield
+    check()
+    engine.dispose()
+
+
+@pytest.fixture
+def signed_in():
+    r = client.post(
+        "/session", json=dict(agency="Test", password="synthetic test only")
+    )
+    assert r.status_code == 200
+    client.headers["Authorization"] = r.json()
+
+
+@pytest.fixture
+def business_record(signed_in):
+    post("import", text="name,url\nSynthetic,https://example.org", save=True)
+
+
 def test_account():
     assert client.get("/api/overview").status_code == 401
     r = client.post(
@@ -33,7 +60,7 @@ def post(path, **data):
     return r.json()
 
 
-def test_import():
+def test_import(signed_in):
     data = "name,location,url\nSynthetic,Cape Town,https://example.org\n SYNTHETIC ,Cape town,"
     assert post("import", text=data)[1]["result"] == "Duplicate"
     assert post("import", text=data, save=True)[0]["result"] == "Saved"
@@ -43,7 +70,7 @@ def test_import():
     check()
 
 
-def test_audit(monkeypatch):
+def test_audit(business_record, monkeypatch):
     from intelligence.site import fetch
     import pytest
 
@@ -59,19 +86,29 @@ def test_audit(monkeypatch):
     check()
 
 
-def test_score():
+def test_score(
+    business_record,
+):
+    with engine.begin() as c:
+        from backend.db import log
+
+        log(c, 1, "Website", '{"title":false,"viewport":true,"description":false}')
     result = post("score/1", fit=100, reason="test")
     assert result["score"] == 73 and result["coverage"] == 55 and result["services"]
     check()
 
 
-def test_crm():
+def test_crm(
+    business_record,
+):
     post("crm/1", stage="Qualified", contact="", note="test")
     assert client.get("/api/overview").json()["qualified"] == 1
     check()
 
 
-def test_pdf():
+def test_pdf(
+    business_record,
+):
     n = post("document/1", kind="Proposal", amount="100.50", body="Test & <test>")
     assert client.get("/api/pdf/" + str(n)).content.startswith(b"%PDF")
     assert (
@@ -83,7 +120,9 @@ def test_pdf():
     check()
 
 
-def test_jobs():
+def test_jobs(
+    business_record,
+):
     from automation.worker import tick, recover
 
     for _ in range(2):
@@ -104,7 +143,9 @@ def test_jobs():
     check()
 
 
-def test_ledger():
+def test_ledger(
+    business_record,
+):
     n = post("document/1", kind="Invoice", approved=True, amount="12.01", body="Test")
     post("payment/" + str(n), amount="12.00", reference="A")
     assert client.get("/api/ledger").json()[0]["paid"] == 1200
@@ -117,10 +158,12 @@ def test_ledger():
     check()
 
 
-def test_restore(tmp_path):
+def test_restore(business_record, tmp_path):
     from scripts.snapshot import copy
     import sqlite3
 
+    n = post("document/1", kind="Invoice", approved=True, amount="12.00", body="test")
+    post("payment/" + str(n), amount="12.00", reference="restore")
     copy(os.environ["KH_DB"], tmp_path / "backup")
     copy(tmp_path / "backup", tmp_path / "restored")
     db = sqlite3.connect(tmp_path / "restored")
@@ -141,30 +184,30 @@ def test_restore(tmp_path):
 
 def test_html(monkeypatch):
     import httpx, socket
-    from contextlib import contextmanager
     from intelligence.site import fetch
 
     monkeypatch.setattr(
         socket, "getaddrinfo", lambda *a, **kw: [(0, 0, 0, 0, ("93.184.216.34", 443))]
     )
 
-    @contextmanager
-    def response(method, url, **kwargs):
+    def response(self, request):
+        url = request.url
+        assert request.headers["host"] == "example.org"
         assert url.host == "93.184.216.34"
-        assert kwargs["extensions"]["sni_hostname"] == "example.org"
-        yield httpx.Response(
+        assert request.extensions["sni_hostname"] == "example.org"
+        return httpx.Response(
             200,
             headers={"content-type": "text/html"},
             stream=httpx.ByteStream(b'<title>Test</title><img src="/x">'),
         )
 
-    monkeypatch.setattr(httpx, "stream", response)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", response)
     result = fetch("https://example.org")
     assert result["title"] and result["missing_alt"] == 1 and not result["viewport"]
     check()
 
 
-def test_network_failure(monkeypatch):
+def test_network_failure(business_record, monkeypatch):
     from backend.app import audit, Permission
 
     def fail(*args):
@@ -197,3 +240,71 @@ def test_lock():
         assert r.status_code == 503
     lock.close()
     check()
+
+
+def test_session_and_routes(signed_in):
+    from fastapi.routing import APIRoute
+
+    assert client.get("/setup").json() is False
+    assert client.get("/api/breakdown").json() == []
+    assert len(client.get("/api/stages").json()) == 12
+    assert client.get("/api/business/999").status_code == 404
+    assert client.get("/api/business/" + str(2**63)).status_code == 422
+    assert client.get("/api/business?offset=-1").status_code == 422
+    post("logout")
+    from backend.app import api
+
+    assert len(api.routes) == 17
+    for route in api.routes:
+        if isinstance(route, APIRoute) and route.path.startswith("/api/"):
+            path = route.path.format(number=1, id=1)
+            assert (
+                client.request(next(iter(route.methods)), path, json={}).status_code
+                == 401
+            )
+    assert client.get("/api/overview").status_code == 401
+    assert (
+        client.post("/session", json={"password": "wrong test password"}).status_code
+        == 401
+    )
+
+
+def test_migrate_twice_and_filter(business_record):
+    migrate()
+    with engine.connect() as c:
+        assert (
+            c.exec_driver_sql("select version_num from alembic_version").scalar()
+            == "001"
+        )
+        assert c.exec_driver_sql("pragma journal_mode").scalar() == "wal"
+        assert c.exec_driver_sql("pragma foreign_keys").scalar() == 1
+    assert client.get("/api/business?q=syn").json()[0]["name"] == "Synthetic"
+    assert client.get("/api/business?q=absent").json() == []
+    assert (
+        post("import", text='[{"name":"!!!","location":"Town"}]')[0]["result"]
+        == "Invalid"
+    )
+    assert client.get("/api/breakdown").json() == [{"stage": "Discovered", "total": 1}]
+
+
+def test_cancel_and_conflict(business_record):
+    data = dict(kind="Score", note="test", request="unique-key", due="2020-01-01T00:00")
+    post("jobs/1", **data)
+    assert (
+        client.post("/api/jobs/1", json={**data, "note": "different"}).status_code
+        == 409
+    )
+    post("cancel/1")
+    from automation.worker import tick
+
+    tick()
+    assert client.get("/api/jobs").json()[0]["state"] == "CANCELLED"
+    assert client.post("/api/cancel/1", json={}).status_code == 400
+
+
+def test_payment_validation(business_record):
+    n = post("document/1", kind="Invoice", body="test", approved=True, amount="10.00")
+    for ref in ["  ", " A ", "A"]:
+        r = client.post(f"/api/payment/{n}", json=dict(reference=ref, amount="0.01"))
+        assert r.status_code == (200 if ref == " A " else 400)
+    assert client.get("/api/overview").json()["received"] == 1

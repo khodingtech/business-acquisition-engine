@@ -18,6 +18,11 @@ async function api(path: string, data?: any) {
     method: data ? "POST" : "GET",
     body: JSON.stringify(data),
   });
+  if (r.status === 401 && token) {
+    token = "";
+    location.reload();
+    throw Error("Sign in again");
+  }
   const v = await r.json();
   if (!r.ok)
     throw Error(
@@ -138,7 +143,10 @@ function App() {
                   <button
                     key={n}
                     className={page === n ? "active" : ""}
-                    onClick={() => P(n)}
+                    onClick={() => {
+                      P(n);
+                      if (n === "Overview") run(async () => {});
+                    }}
                   >
                     <Icon size={18} />
                     {n}
@@ -413,10 +421,16 @@ function Directory() {
               accept=".csv,.json"
               onChange={(e) => {
                 const f = e.target.files?.[0];
+                e.target.value = "";
+                R([]);
                 if (f)
                   run(async () => {
                     if (f.size > 800000) throw Error("Maximum 800 KB");
-                    await preview(await f.text());
+                    await preview(
+                      new TextDecoder("utf-8", { fatal: true }).decode(
+                        await f.arrayBuffer(),
+                      ),
+                    );
                   });
               }}
             />

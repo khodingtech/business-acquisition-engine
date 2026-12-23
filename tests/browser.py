@@ -44,11 +44,34 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         fill("Organisation", "Test")
         fill("Password (12+ characters)", "Synthetic-only-123")
         click("Create local account")
-        click("Businesses")
+        page.on("dialog", lambda dialog: dialog.accept())
+
+        def metric(label, value):
+            tile = page.locator("section").filter(
+                has=page.get_by_text(label, exact=True)
+            )
+            expect(tile.locator("h2")).to_have_text(value)
+
+        for label in ["Businesses", "Qualified", "Pending jobs"]:
+            metric(label, "0")
+        click("Theme")
+        expect(page.locator("body")).to_have_class("dark")
+        click("Theme")
+        expect(page.locator("body")).not_to_have_class("dark")
+        click("Add businesses")
         fill("Business name", "Synthetic")
+        fill("Website URL", "http://127.0.0.1")
         click("Preview business")
         click("Save ready records")
         click("Synthetic")
+        page.locator("select[name=stage]").select_option("Qualified")
+        fill("Business contact", "Test desk")
+        fill("Activity note", "Synthetic note")
+        click("Save changes")
+        expect(page.get_by_text("Synthetic note", exact=True)).to_be_visible()
+        click("Audit website")
+        expect(page.get_by_text("Check failed or URL blocked")).to_be_visible()
+        fill("Service fit", "80")
         fill("Evidence or reasoning", "Test")
         click("Calculate score")
         expect(page.get_by_text("UTC · Score", exact=False).first).to_be_visible()
@@ -57,7 +80,12 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         with page.expect_download() as download:
             click("Download Proposal")
         assert download.value.path().read_bytes().startswith(b"%PDF")
-        page.on("dialog", lambda dialog: dialog.accept())
+        page.locator("select").nth(1).select_option("Quotation")
+        fill("Total (ZAR)", "200")
+        click("Save Quotation")
+        with page.expect_download() as quote:
+            click("Download Quotation")
+        assert quote.value.path().read_bytes().startswith(b"%PDF")
         page.locator("select").nth(1).select_option("Outreach")
         click("Save Outreach")
         expect(page.get_by_text("Download Outreach", exact=False)).to_be_visible()
@@ -65,10 +93,27 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         fill("Total (ZAR)", "99.01")
         click("Save Invoice")
         expect(page.get_by_text("Download Invoice", exact=False)).to_be_visible()
+        page.locator("select").nth(2).select_option("Score")
+        fill("Task note", "Cancel this task")
+        page.locator('input[type="datetime-local"]').fill("2099-01-01T12:00")
+        click("Schedule")
+        expect(page.locator("input[name=note]").last).to_have_value("")
         fill("Task note", "Synthetic reminder")
         page.locator('input[type="datetime-local"]').fill("2020-01-01T12:00")
         click("Schedule")
+        click("Automations")
+        page.locator("section").filter(has_text="Cancel this task").get_by_role(
+            "button", name="Cancel"
+        ).click()
+        expect(page.get_by_text("CANCELLED", exact=False)).to_be_visible()
+        click("Overview")
+        metric("Qualified", "1")
+        metric("Businesses", "1")
+        expect(page.get_by_role("progressbar", name="Qualified")).to_have_attribute(
+            "value", "1"
+        )
         click("Finance")
+        click("Refresh")
         fill("Amount (ZAR)", "99.00")
         fill("Unique reference", "test-1")
         click("Record payment")
@@ -93,6 +138,39 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
             time.sleep(0.6)
             click("Refresh")
         expect(page.get_by_text("COMPLETED", exact=False)).to_be_visible()
+        click("Overview")
+        metric("Received", re.compile(r".*99[,.]00"))
+        metric("Pending jobs", "0")
+        click("Businesses")
+        click("Synthetic")
+        expect(page.get_by_text("Synthetic note", exact=True)).to_be_visible()
+        expect(page.locator("select[name=stage]")).to_have_value("Qualified")
+        expect(page.get_by_role("button", name="Download Invoice")).to_be_visible()
+        click("All businesses")
+
+        def upload(name, content):
+            page.locator("input[type=file]").set_input_files(
+                dict(name=name, mimeType="text/plain", buffer=content.encode())
+            )
+
+        upload("test.csv", "name,location\nSynthetic,\nOther,TestTown")
+        expect(page.get_by_text("Duplicate", exact=False)).to_be_visible()
+        click("Save ready records")
+        expect(page.get_by_text("Saved", exact=False)).to_be_visible()
+        import json
+
+        upload(
+            "test.json", json.dumps([{"name": f"Test record {i}"} for i in range(49)])
+        )
+        click("Save ready records")
+        click("Next")
+        click("Previous")
+        fill("Name, area, industry or stage", "TestTown")
+        click("Search")
+        expect(page.get_by_role("button", name="Other")).to_be_visible()
+        expect(page.get_by_role("button", name="Synthetic")).to_have_count(0)
+        click("Sign out")
+        expect(page.get_by_role("button", name="Sign in")).to_be_visible()
         assert not errors, errors
         browser.close()
         print("Browser passed")

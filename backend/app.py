@@ -1,14 +1,34 @@
-from automation.worker import lifespan
-import secrets, time, hashlib
-from fastapi import FastAPI, Header, HTTPException, Depends, APIRouter
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import JSONResponse
-from starlette.middleware.trustedhost import TrustedHostMiddleware
-from sqlalchemy.exc import OperationalError
+import hashlib
+import json
+import secrets
+import time
+from collections import deque
+from datetime import datetime
+from decimal import Decimal
+from threading import Lock
+from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
+
+import httpx
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path, Query
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from .db import engine, rows, log
+from sqlalchemy.exc import OperationalError
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from automation.worker import lifespan
+from connectors.files import parse, valid_url
+from intelligence.score import calculate
+from intelligence.site import fetch
+from reports.pdf import render
+
+from .db import engine, log, rows
+
+RecordID = Annotated[int, Path(gt=0, le=2**63 - 1)]
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
@@ -19,7 +39,8 @@ app.add_middleware(
 @app.middleware("http")
 async def protect(request, call_next):
     if (
-        request.headers.get("origin") not in (None, "http://" + request.headers["host"])
+        request.headers.get("origin")
+        not in (None, "http://" + request.headers.get("host", ""))
         or int(request.headers.get("content-length", "0")) > 1000000
         or "transfer-encoding" in request.headers
     ):
@@ -75,10 +96,7 @@ def setup():
         return not rows(c, "select id from owner")
 
 
-from collections import deque
-
 failures = deque(maxlen=6)
-from fastapi.exceptions import RequestValidationError
 
 
 @app.exception_handler(RequestValidationError)
@@ -143,9 +161,6 @@ def overview():
         )[0]
 
 
-from connectors.files import parse, valid_url
-
-
 class Batch(BaseModel):
     text: str
     save: bool = False
@@ -157,7 +172,7 @@ def batch(b: Batch):
         c.exec_driver_sql("begin immediate")
         try:
             records = parse(b.text)
-        except (ValueError, TypeError, KeyError):
+        except (ValueError, TypeError, KeyError, RecursionError):
             raise HTTPException(
                 400,
                 "Invalid file. Use UTF-8 CSV with name header or a JSON array of objects, maximum 500 rows.",
@@ -168,7 +183,7 @@ def batch(b: Batch):
             if (
                 not valid_url(r["url"])
                 or not r["name"]
-                or not key.strip("|")
+                or not key.split("|")[0]
                 or max(map(len, r.values())) > 300
             ):
                 r["result"] = "Invalid"
@@ -195,7 +210,7 @@ def business(c, id):
 
 
 @api.get("/business")
-def search(q: str = "", offset: int = 0):
+def search(q: str = "", offset: int = Query(0, ge=0, le=2147483647)):
     with engine.connect() as c:
         return rows(
             c,
@@ -206,7 +221,7 @@ def search(q: str = "", offset: int = 0):
 
 
 @api.get("/business/{id}")
-def profile(id: int):
+def profile(id: RecordID):
     with engine.connect() as c:
         return dict(
             **business(c, id),
@@ -216,21 +231,15 @@ def profile(id: int):
         )
 
 
-import json, httpx
-from intelligence.site import fetch
-
-
 class Permission(BaseModel):
     permitted: bool
 
-
-from threading import Lock
 
 audit_lock = Lock()
 
 
 @api.post("/audit/{id}")
-def audit(id: int, p: Permission):
+def audit(id: RecordID, p: Permission):
     require(p.permitted, "Permission required")
     with engine.connect() as c:
         url = business(c, id)["url"]
@@ -259,9 +268,6 @@ def audit(id: int, p: Permission):
     return result
 
 
-from intelligence.score import calculate
-
-
 class Assessment(BaseModel):
     fit: int | None = Field(None, ge=0, le=100)
     potential: int | None = Field(None, ge=0, le=100)
@@ -270,7 +276,7 @@ class Assessment(BaseModel):
 
 
 @api.post("/score/{id}")
-def score(id: int, a: Assessment):
+def score(id: RecordID, a: Assessment):
     with engine.begin() as c:
         b = business(c, id)
         log(c, id, "Assessment", a.model_dump_json())
@@ -294,7 +300,7 @@ class Update(BaseModel):
 
 
 @api.post("/crm/{id}")
-def update(id: int, d: Update):
+def update(id: RecordID, d: Update):
     require(d.stage in stages)
     with engine.begin() as c:
         c.exec_driver_sql("begin immediate")
@@ -311,12 +317,6 @@ def update(id: int, d: Update):
             calculate(c, business(c, id))
 
 
-from reports.pdf import render
-from fastapi.responses import Response
-from decimal import Decimal
-from typing import Literal
-
-
 class Document(BaseModel):
     kind: Literal["Proposal", "Quotation", "Invoice", "Outreach"]
     body: str = Field(min_length=1, max_length=12000)
@@ -325,7 +325,8 @@ class Document(BaseModel):
 
 
 @api.post("/document/{id}")
-def document(id: int, d: Document):
+def document(id: RecordID, d: Document):
+    require(d.body.strip(), "Document content required")
     require(
         d.kind != "Invoice" or (d.approved and d.amount > 0),
         "Approve invoice and enter a positive total",
@@ -341,7 +342,7 @@ def document(id: int, d: Document):
 
 
 @api.get("/pdf/{number}")
-def pdf(number: int):
+def pdf(number: RecordID):
     with engine.connect() as c:
         d = rows(
             c,
@@ -352,10 +353,6 @@ def pdf(number: int):
         return Response(render(d[0]), media_type="application/pdf")
 
 
-from datetime import datetime
-from zoneinfo import ZoneInfo
-
-
 class Task(BaseModel):
     kind: Literal["Reminder", "Score"]
     note: str = Field(max_length=500)
@@ -364,15 +361,30 @@ class Task(BaseModel):
 
 
 @api.post("/jobs/{id}")
-def schedule(id: int, t: Task):
+def schedule(id: RecordID, t: Task):
     require(t.due.tzinfo is None and 2000 <= t.due.year <= 2100)
+    require(t.note.strip(), "Task note required")
     due = int(t.due.replace(tzinfo=ZoneInfo("Africa/Johannesburg")).timestamp())
     with engine.begin() as c:
         business(c, id)
-        c.exec_driver_sql(
+        inserted = c.exec_driver_sql(
             "insert into job(bid,kind,note,due,request) values(?,?,?,?,?) on conflict(request) do nothing",
             (id, t.kind, t.note, due, t.request),
         )
+        if not inserted.rowcount:
+            require(
+                rows(
+                    c,
+                    "select id from job where request=? and bid=? and kind=? and note=? and due=?",
+                    t.request,
+                    id,
+                    t.kind,
+                    t.note,
+                    due,
+                ),
+                "Request key already used for another task",
+                409,
+            )
 
 
 @api.get("/jobs")
@@ -385,7 +397,7 @@ def jobs():
 
 
 @api.post("/cancel/{id}")
-def cancel(id: int):
+def cancel(id: RecordID):
     with engine.begin() as c:
         require(
             c.exec_driver_sql(
@@ -410,7 +422,8 @@ def ledger():
 
 
 @api.post("/payment/{number}")
-def pay(number: int, p: Payment):
+def pay(number: RecordID, p: Payment):
+    require(p.reference.strip(), "Payment reference required")
     cents = int(p.amount * 100)
     with engine.begin() as c:
         c.exec_driver_sql("begin immediate")

@@ -1,3 +1,15 @@
+# Changelog
+
+## Unreleased · Day 1 verification of 0.1.0
+
+- Fixed website requests by using HTTPX Client.stream with hostname verification, pinned IPv4, disabled redirects and no environment proxy. The test now substitutes only the HTTP transport.
+- Rejected invalid record identifiers, empty normalised names, blank documents, payment references and task notes. Conflicting reuse of a task key returns HTTP 409.
+- Refreshed overview data on navigation, cleared stale upload previews, validated UTF-8 and returned expired sessions to sign-in.
+- Isolated test databases and expanded endpoint, dashboard, import, restart and cancellation tests. Added a Windows startup smoke check to CI for the next authorised push.
+- Release remains on hold pending Windows verification and advisory review.
+
+## 0.1.0 · original development checkpoints
+
 01 | backend, migrations, frontend | 1 pytest passed and npm build passed. Windows verification pending. Run uv run python -m pytest and npm --prefix frontend run build after setup.
 02 | connectors/files.py, backend/app.py, tests | 2 passed. File preview and transactional deduplication. UI integration pending.
 03 | intelligence/site.py and API | 3 passed. No redirect traversal or broken-link crawling. Live third-party checks not attempted.

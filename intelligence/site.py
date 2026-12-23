@@ -17,28 +17,26 @@ def fetch(url):
         ipaddress.ip_address(info[4][0])
         for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     ]
-    if not ips or any(i.version != 4 or not i.is_global or i.is_multicast for i in ips):
-        ips = [i for i in ips if i.version == 4]
-        if not ips or any(
-            not i.is_global
-            or i.is_multicast
-            or i in ipaddress.ip_network("192.0.0.0/24")
-            for i in ips
-        ):
-            raise ValueError
+    ips = [i for i in ips if i.version == 4]
+    if not ips or any(
+        not i.is_global or i.is_multicast or i in ipaddress.ip_network("192.0.0.0/24")
+        for i in ips
+    ):
+        raise ValueError
     start = time.monotonic()
-    with httpx.stream(
-        "GET",
-        u.copy_with(host=str(ips[0])),
-        headers={
-            "Host": host,
-            "Accept-Encoding": "identity",
-            "User-Agent": "KhodingPermittedAudit/1",
-        },
-        extensions={"sni_hostname": host},
-        timeout=5,
-        trust_env=False,
-    ) as response:
+    with (
+        httpx.Client(trust_env=False, timeout=5, follow_redirects=False) as client,
+        client.stream(
+            "GET",
+            u.copy_with(host=str(ips[0])),
+            headers={
+                "Host": host,
+                "Accept-Encoding": "identity",
+                "User-Agent": "KhodingPermittedAudit/1",
+            },
+            extensions={"sni_hostname": host},
+        ) as response,
+    ):
         result = dict(
             source=url,
             status=response.status_code,

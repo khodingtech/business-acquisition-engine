@@ -7,3 +7,19 @@
 5. Choose a document type. Edit the content before saving. Fill scope, delivery, terms and expiry. Confirm evidence remains current. Enter amounts with a decimal point. Each save creates another numbered record. Download from the business. Outreach remains a draft. No communication leaves the app.
 6. Schedule a reminder or score run. Review Automations and refresh for results. Reminders appear in the business timeline on completion.
 7. Approve invoices individually. In Finance, record payments already received using distinct references. Outstanding equals invoiced less recorded payments. Overview shows current stage counts and recorded receipts.
+
+## Discovery operations in 0.2.0
+
+Use one row per business. CSV header for all supported discovery fields follows.
+
+~~~csv
+name,location,industry,contact,url,source,town,municipality,province
+~~~
+
+Use strings in JSON. Name is required. Enter a full address or a specific location when business names overlap. A missing location falls back to town. Record only public business contact channels. Town and category suggestions accept additional values. Acornhoek, Bushbuckridge, Thulamahashe, Hoedspruit, Hazyview, Mbombela and Graskop provide initial municipality and province suggestions. Verify the preview and address. For a town correction clear stale province and municipality values or correct them at the same time.
+
+Review the row results. Save ready records skips duplicates. Save and merge also adds sources and fills missing fields without overwriting existing values. Within a batch the first nonempty value wins. Use the profile correction form for explicit changes. Updating a URL invalidates prior website scores until re-audited. Names linked to saved documents are protected.
+
+Expand filters, enter exact geography or industry, then Search. Text search uses partial matches. Select page or tick specific rows to export CSV, classify, set a retention review date or erase. CSV export prefixes spreadsheet formula characters with an apostrophe. This may appear before international telephone numbers. Export is for review, not database restoration.
+
+The discovery counters measure saved batches since revision 002, including manual registration. They do not subtract erased records. Merged rows and skipped duplicates are counted separately. Failed network jobs appear under Automations. Raw upload files are not stored.

@@ -1,8 +1,12 @@
 # Khoding Technologies · Business Acquisition Engine
 
-Local acquisition workspace for one operator. Development build 0.1.1. Begin with [installation](INSTALLATION.md), then [the operator guide](USER_GUIDE.md). See [verified status](DEVELOPMENT_STATUS.md), [privacy](PRIVACY.md) and [release gaps](LIMITATIONS.md) before using real records.
+Local acquisition workspace for one operator. Development build 0.2.0. Begin with [installation](INSTALLATION.md), then [the operator guide](USER_GUIDE.md). See [verified status](DEVELOPMENT_STATUS.md), [privacy](PRIVACY.md) and [release gaps](LIMITATIONS.md) before using real records.
 
 The React build is served by FastAPI. No SaaS subscription, browser extension, API key or hosted database is required. Initial dependency downloads need internet. Public website checks make individual outbound requests. Local records remain in data/local.db by default.
+
+## Business discovery
+
+Open Businesses to register records, preview UTF-8 imports and schedule permission-based discovery. Select records to export a CSV, assign categories or set review dates. See [discovery operations](USER_GUIDE.md) and [privacy boundaries](PRIVACY.md). Before upgrading an existing installation, stop the server and follow [backup instructions](DATABASE.md). Startup upgrades the database to revision 002. Use the new version in a separate folder if testing with a copy.
 
 ## Day 1 verification
 
@@ -40,7 +44,7 @@ Invoke-RestMethod http://127.0.0.1:8000/setup
 Start-Process http://127.0.0.1:8000/
 ~~~
 
-Register a temporary account and enter a synthetic record. In the first window press Ctrl+C, run the following commands and sign in again. Confirm the same record appears. The database check should print 001, ok and an empty list.
+Register a temporary account and enter a synthetic record. In the first window press Ctrl+C, run the following commands and sign in again. Confirm the same record appears. The database check should print 002, ok and an empty list.
 
 ~~~powershell
 .\.venv\Scripts\python.exe -c "import os,sqlite3; db=sqlite3.connect(os.environ['KH_DB']); print(db.execute('select version_num from alembic_version').fetchone(), db.execute('pragma integrity_check').fetchone(), db.execute('pragma foreign_key_check').fetchall()); db.close()"

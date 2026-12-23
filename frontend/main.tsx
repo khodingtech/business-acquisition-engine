@@ -241,6 +241,14 @@ function money(c: number) {
 }
 createRoot(document.getElementById("root")!).render(<App />);
 function Directory() {
+  const [stats, setStats] = useState<any>(),
+    [filters, setFilters] = useState<any>({}),
+    [ids, setIds] = useState<number[]>([]),
+    [origin, setOrigin] = useState("Manual");
+  async function refresh() {
+    setStats(await api("/api/discovery"));
+  }
+  const [committed, setCommitted] = useState(false);
   const [items, L] = useState<any[]>([]),
     [b, D] = useState<any>(),
     [q, Q] = useState(""),
@@ -248,10 +256,17 @@ function Directory() {
     [text, T] = useState(""),
     [result, R] = useState<any[]>([]),
     [stages, S] = useState<string[]>([]);
-  async function list(query = q, start = offset) {
+  async function list(query = q, start = offset, criteria = filters) {
+    setIds([]);
+    setFilters(criteria);
     L(
       await api(
-        "/api/business?q=" + encodeURIComponent(query) + "&offset=" + start,
+        "/api/business?q=" +
+          encodeURIComponent(query) +
+          "&offset=" +
+          start +
+          "&" +
+          new URLSearchParams(criteria),
       ),
     );
     O(start);
@@ -265,6 +280,7 @@ function Directory() {
     () =>
       void run(async () => {
         S(await api("/api/stages"));
+        await refresh();
         await list();
       }),
     [],
@@ -358,6 +374,35 @@ function Directory() {
             </Form>
           </section>
         </div>
+        <section>
+          <details>
+            <summary>Correct business details</summary>
+            <p>
+              Update related location fields together. Names on existing
+              documents are protected.
+            </p>
+            <Form
+              key={b.history[0].id}
+              label="Save correction"
+              submit={(d) => action("correct", { fields: d })}
+            >
+              <div className="grid gap-x-4 md:grid-cols-2">
+                {Object.keys(labels).map((k) =>
+                  businessField(k, b[k], "Correct "),
+                )}
+              </div>
+            </Form>
+          </details>
+          <details>
+            <summary>Sources and retention</summary>
+            <p>Review date · {b.retain_until || "Unset"}</p>
+            {b.sources.map((s: any, i: number) => (
+              <p key={i}>
+                {s.observed} UTC · {s.source}
+              </p>
+            ))}
+          </details>
+        </section>
         <Tools b={b} action={action} />
         <h2>Activity</h2>
         {b.history.map((h: any) => (
@@ -370,49 +415,56 @@ function Directory() {
         ))}
       </>
     );
-  async function preview(value: string, save = false) {
+  async function preview(
+    value: string,
+    save = false,
+    merge = false,
+    source = origin,
+  ) {
     R([]);
     T(value);
-    R(await api("/api/import", { text: value, save }));
-    if (save) await list("", 0);
+    setOrigin(source);
+    setCommitted(save);
+    R(await api("/api/import", { text: value, save, merge, origin: source }));
+    if (save) {
+      await list(q, 0);
+      await refresh();
+    }
   }
   return (
     <>
+      <DiscoveryPanel
+        stats={stats}
+        refresh={async () => {
+          await refresh();
+          await list();
+        }}
+      />
       <div className="grid lg:grid-cols-2 gap-4">
         <section>
           <h2>Register a business</h2>
           <Form
             label="Preview business"
-            submit={(d) => preview(JSON.stringify([d]))}
+            submit={(d) => preview(JSON.stringify([d]), false, false, "Manual")}
           >
             {["name", "location", "industry", "contact", "url", "source"].map(
-              (k, i) => (
-                <div key={k}>
-                  {field(
-                    k,
-                    [
-                      "Business name",
-                      "Town / province",
-                      "Industry",
-                      "Business contact",
-                      "Website URL",
-                      "Source",
-                    ][i],
-                    k === "url" ? "url" : "text",
-                    k === "source" ? "Manual entry" : "",
-                    !i,
-                  )}
-                </div>
-              ),
+              (k) => businessField(k, k === "source" ? "Manual entry" : ""),
             )}
+            <details>
+              <summary>Geographic classification</summary>
+              {["town", "municipality", "province"].map((k) =>
+                businessField(k),
+              )}
+            </details>
           </Form>
         </section>
         <section>
           <h2>Import records</h2>
           <p>
             Choose a UTF-8 CSV or JSON array. Use name, location, industry,
-            contact, url, source. Only name is required. Use public URLs without
-            credentials, query strings or fragments.
+            contact, url, source, town, municipality, province. Only name is
+            required. Use public URLs without credentials, query strings or
+            fragments.
           </p>
           <label>
             Preview file
@@ -430,6 +482,9 @@ function Directory() {
                       new TextDecoder("utf-8", { fatal: true }).decode(
                         await f.arrayBuffer(),
                       ),
+                      false,
+                      false,
+                      f.name.toLowerCase().endsWith(".json") ? "JSON" : "CSV",
                     );
                   });
               }}
@@ -443,33 +498,96 @@ function Directory() {
               Save ready records
             </button>
           )}
+          {!committed &&
+            result.some((r) => r.match && r.result === "Duplicate") &&
+            !result.some(
+              (r) => r.result === "Saved" || r.result === "Merged",
+            ) && (
+              <button
+                onClick={() =>
+                  confirm(
+                    "Save new rows and merge matching records? Existing values stay. Only missing fields and sources are added.",
+                  ) && run(() => preview(text, true, true))
+                }
+              >
+                Save and merge duplicates
+              </button>
+            )}
           <div className="max-h-64 overflow-auto">
             {result.map((r, i) => (
               <p key={i}>
-                {i + 1}. {r.name} · {r.location} — {r.result}
+                {i + 1}. {r.name} · {r.location} — {r.result} {r.error}{" "}
+                {r.match && " #" + r.match}{" "}
+                {r.additions &&
+                  Object.entries(r.additions).map(
+                    ([k, v]) => " " + k + " = " + v,
+                  )}
               </p>
             ))}
           </div>
         </section>
       </div>
       <h2>Sales pipeline</h2>
-      <Form label="Search" submit={(d) => list(d.q, 0)}>
+      <Form
+        label="Search"
+        submit={({ q, ...criteria }) => list(q, 0, criteria)}
+      >
         {field("q", "Name, area, industry or stage", "search", q, false)}
+        <details>
+          <summary>Filter by area, category or retention</summary>
+          <div className="grid gap-x-3 md:grid-cols-2">
+            {["industry", "province", "municipality", "town"].map((k) =>
+              businessField(k, filters[k] || "", "Filter "),
+            )}
+          </div>
+          <label>
+            <input
+              type="checkbox"
+              name="expired"
+              value="true"
+              defaultChecked={!!filters.expired}
+            />{" "}
+            Due for retention review
+          </label>
+        </details>
       </Form>
+      {!!items.length && (
+        <button
+          onClick={() =>
+            setIds(ids.length === items.length ? [] : items.map((r) => r.id))
+          }
+        >
+          {ids.length === items.length ? "Clear selection" : "Select page"}
+        </button>
+      )}
+      {!!ids.length && <Bulk ids={ids} refresh={() => list(q, 0)} />}
       {!items.length && <p>No matching records. Register or import above.</p>}
       {items.map((r) => (
-        <button
-          key={r.id}
-          className="w-full justify-between border-b"
-          onClick={() => run(() => open(r.id))}
-        >
-          <span>
-            {r.name} · {r.location}
-          </span>
-          <span>
-            {r.score == null ? "Unscored" : r.score + "/100"} · {r.stage}
-          </span>
-        </button>
+        <div key={r.id} className="flex gap-3 items-center">
+          <input
+            type="checkbox"
+            aria-label={"Select " + r.name}
+            checked={ids.includes(r.id)}
+            onChange={(e) =>
+              setIds(
+                e.target.checked
+                  ? [...ids, r.id]
+                  : ids.filter((id) => id !== r.id),
+              )
+            }
+          />
+          <button
+            className="w-full justify-between border-b"
+            onClick={() => run(() => open(r.id))}
+          >
+            <span>
+              {r.name} · {r.location}
+            </span>
+            <span>
+              {r.score == null ? "Unscored" : r.score + "/100"} · {r.stage}
+            </span>
+          </button>
+        </div>
       ))}
       {offset > 0 && (
         <button onClick={() => run(() => list(q, offset - 50))}>
@@ -735,5 +853,176 @@ function Evidence({ entry }: any) {
         </div>
       ))}
     </dl>
+  );
+}
+const labels: Record<string, string> = {
+  name: "Business name",
+  location: "Town / province",
+  industry: "Industry",
+  contact: "Business contact",
+  url: "Website URL",
+  source: "Source",
+  town: "Town",
+  municipality: "Municipality",
+  province: "Province",
+};
+function businessField(k: string, value = "", prefix = "") {
+  return (
+    <label key={k}>
+      {prefix + labels[k]}
+      <input
+        name={k}
+        list={"options-" + k}
+        type={k === "url" ? "url" : "text"}
+        required={k === "name"}
+        defaultValue={value}
+        maxLength={300}
+      />
+    </label>
+  );
+}
+function DiscoveryPanel({ stats, refresh }: any) {
+  const [nonce, setNonce] = useState(crypto.randomUUID());
+  if (!stats) return null;
+  return (
+    <>
+      {Object.entries({
+        town: stats.towns,
+        industry: stats.categories,
+        province: stats.provinces,
+      }).map(([k, values]) => (
+        <datalist id={"options-" + k} key={k}>
+          {values.map((v: string) => (
+            <option key={v} value={v} />
+          ))}
+        </datalist>
+      ))}
+      <section>
+        <div className="flex flex-wrap items-center justify-between">
+          <h2>Discovery</h2>
+          <button onClick={() => run(refresh)}>Refresh discovery</button>
+        </div>
+        <p>Import totals since tracking began</p>
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+          {Object.entries(stats.totals).map(([name, v]) => (
+            <div className="stat" key={name}>
+              <strong>{String(v)}</strong>
+              {name}
+            </div>
+          ))}
+        </div>
+        <details>
+          <summary>Import history</summary>
+          {!stats.history.length && <p>No saved imports yet.</p>}
+          {stats.history.map((h: any) => (
+            <p key={h.id}>
+              {h.created} UTC · {h.origin} · {h.saved} saved · {h.duplicates}{" "}
+              duplicates · {h.invalid} invalid · {h.merged} merged
+            </p>
+          ))}
+        </details>
+        <details>
+          <summary>Permitted public feeds</summary>
+          <p>
+            Register a public HTTPS CSV or JSON endpoint only if the publisher
+            permits automated access and business use. No personal data. One
+            request per scheduled run. Review failed runs under Automations
+            before rescheduling.
+          </p>
+          <Form
+            label="Register source"
+            submit={async (d) => {
+              await api("/api/feeds", d);
+              await refresh();
+            }}
+          >
+            {field("url", "HTTPS feed URL", "url")}
+            {field("permission", "Permission or licence reference")}
+          </Form>
+          {!!stats.feeds.length && (
+            <Form
+              key={nonce}
+              label="Schedule discovery"
+              submit={async (d) => {
+                await api("/api/discover", { ...d, request: nonce });
+                setNonce(crypto.randomUUID());
+                alert("Scheduled. See Automations for progress.");
+              }}
+            >
+              <label>
+                Registered source
+                <select name="feed">
+                  {stats.feeds.map((f: any) => (
+                    <option key={f.id} value={f.id}>
+                      {f.url} · {f.permission}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {field("due", "Run time (Johannesburg)", "datetime-local")}
+            </Form>
+          )}
+        </details>
+      </section>
+    </>
+  );
+}
+function Bulk({ ids, refresh }: any) {
+  async function change(data: any) {
+    await api("/api/bulk", { ids, ...data });
+    await refresh();
+  }
+  async function download() {
+    const r = await fetch("/api/export", {
+      method: "POST",
+      headers: { Authorization: token, "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+    if (!r.ok) throw Error("Export failed. Refresh your selection.");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = "businesses.csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  }
+  return (
+    <section>
+      <h2>{ids.length} selected</h2>
+      <button className="primary" onClick={() => run(download)}>
+        Export CSV
+      </button>
+      <details>
+        <summary>Category and retention</summary>
+        <Form
+          label="Apply category"
+          submit={(d) => change({ ...d, action: "classify" })}
+        >
+          {businessField("industry", "", "New ")}
+        </Form>
+        <Form
+          label="Set review date"
+          submit={(d) => change({ ...d, action: "retain" })}
+        >
+          {field("until", "Review on", "date")}
+        </Form>
+        <p>
+          Review dates never trigger automatic deletion. Erasure permanently
+          removes selected businesses, their activities and jobs.
+          Document-linked records are protected. Copies in backups and exports
+          remain.
+        </p>
+        <button
+          onClick={() =>
+            confirm(
+              "Permanently erase " +
+                ids.length +
+                " selected businesses and their history?",
+            ) && run(() => change({ action: "erase", confirm: true }))
+          }
+        >
+          Erase selected records
+        </button>
+      </details>
+    </section>
   );
 }

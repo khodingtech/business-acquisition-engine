@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 · Business discovery
+
+- Added migration 002, attributed import batches, reviewed duplicate merges, separate geography fields, public-contact corrections and searchable business filters.
+- Added CSV export, bulk category and retention controls, confirmed erasure, one-time permitted public feed scheduling and recoverable discovery jobs.
+- Extended isolated acceptance, migration, browser restart and permission tests. No operational business data or credentials are included.
+
 ## 0.1.1 · Day 1 development milestone
 
 - Added isolated benchmarking and documented the unresolved Pillow advisory.

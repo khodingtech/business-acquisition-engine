@@ -159,13 +159,13 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         expect(page.get_by_role("status")).to_contain_text("Invalid file")
         expect(page.get_by_role("button", name="Save ready records")).to_have_count(0)
         upload("test.csv", "name,location\nSynthetic,\nOther,TestTown")
-        expect(page.get_by_text("Duplicate", exact=False)).to_be_visible()
+        expect(page.get_by_text("— Duplicate", exact=False)).to_be_visible()
         click("Save ready records")
-        expect(page.get_by_text("Saved", exact=False)).to_be_visible()
+        expect(page.get_by_text("— Saved", exact=False)).to_be_visible()
         import json
 
         upload(
-            "test.json", json.dumps([{"name": f"Test record {i}"} for i in range(49)])
+            "test.json", json.dumps([{"name": f"Test record {i}"} for i in range(98)])
         )
         click("Save ready records")
         click("Next")
@@ -174,11 +174,38 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         click("Search")
         expect(page.get_by_role("button", name="Other")).to_be_visible()
         expect(page.get_by_role("button", name="Synthetic")).to_have_count(0)
+        page.get_by_role("checkbox", name="Select Other").check()
+        with page.expect_download() as exported:
+            click("Export CSV")
+        assert "TestTown" in exported.value.path().read_text(encoding="utf-8-sig")
+        click("Other")
+        page.get_by_text("Correct business details").click()
+        fill("Correct Town", "Graskop")
+        fill("Correct Source", "Synthetic second source")
+        click("Save correction")
+        page.get_by_text("Sources and retention").click()
+        expect(
+            page.get_by_text("UTC · Synthetic second source", exact=False)
+        ).to_be_visible()
+        click("All businesses")
+        page.get_by_text("Filter by area", exact=False).click()
+        fill("Filter Province", "Mpumalanga")
+        click("Search")
+        expect(page.get_by_role("button", name="Other")).to_be_visible()
         click("Sign out")
         expect(page.get_by_role("button", name="Sign in")).to_be_visible()
+        server.terminate()
+        server.wait()
+        server = subprocess.Popen(server.args)
+        for _ in range(60):
+            try:
+                page.goto("http://127.0.0.1:" + port)
+                break
+            except Exception:
+                time.sleep(0.2)
         fill("Password (12+ characters)", "Synthetic-only-123")
         click("Sign in")
-        metric("Businesses", "51")
+        metric("Businesses", "100")
         import sqlite3
 
         with sqlite3.connect(os.environ["KH_DB"]) as db:

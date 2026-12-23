@@ -254,10 +254,15 @@ def test_session_and_routes(signed_in):
     post("logout")
     from backend.app import api
 
-    assert len(api.routes) == 17
-    for route in api.routes:
-        if isinstance(route, APIRoute) and route.path.startswith("/api/"):
-            path = route.path.format(number=1, id=1)
+    from backend.discovery import router
+
+    routes = [r for r in api.routes if isinstance(r, APIRoute)] + router.routes
+    assert len(routes) == 23
+    for route in routes:
+        if isinstance(route, APIRoute):
+            path = (
+                "" if route.path.startswith("/api/") else "/api"
+            ) + route.path.format(number=1, id=1, bid=1)
             assert (
                 client.request(next(iter(route.methods)), path, json={}).status_code
                 == 401
@@ -274,7 +279,7 @@ def test_migrate_twice_and_filter(business_record):
     with engine.connect() as c:
         assert (
             c.exec_driver_sql("select version_num from alembic_version").scalar()
-            == "001"
+            == "002"
         )
         assert c.exec_driver_sql("pragma journal_mode").scalar() == "wal"
         assert c.exec_driver_sql("pragma foreign_keys").scalar() == 1
@@ -331,3 +336,172 @@ def test_whitespace_and_pdf_safety(business_record, monkeypatch):
     )
     n = post("document/1", kind="Proposal", body='<img src="untrusted.tiff"/>')
     assert client.get(f"/api/pdf/{n}").content.startswith(b"%PDF")
+
+
+def test_discovery_acceptance(signed_in):
+    import json, csv, io
+
+    records = [
+        dict(
+            name=f"Synthetic fixture {i}",
+            town="Acornhoek" if i % 2 else "Hoedspruit",
+            source="Synthetic test only",
+            industry="Hardware stores",
+        )
+        for i in range(100)
+    ]
+    payload = json.dumps(
+        records
+        + [records[0], dict(name=""), dict(name="Invalid", url="file:///invalid")]
+    )
+    preview = post("import", text=payload)
+    assert sum(x["result"] == "Ready" for x in preview) == 100
+    assert client.get("/api/business").json() == []
+    post("import", text=payload, save=True, origin="JSON")
+    assert client.get("/api/discovery").json()["totals"] == dict(
+        runs=1, saved=100, invalid=2, duplicates=1, merged=0
+    )
+    engine.dispose()
+    migrate()
+    assert client.get("/api/overview").json()["businesses"] == 100
+    query = "/api/business?province=mpumalanga&town=Acornhoek&municipality=Bushbuckridge&industry=Hardware%20stores"
+    matches = client.get(query).json()
+    assert len(matches) == 50 and all(b["town"] == "Acornhoek" for b in matches)
+    assert len(client.get("/api/business?offset=50").json()) == 50
+    duplicate = json.dumps(
+        [
+            {
+                **records[0],
+                "contact": "Public desk",
+                "industry": "Other",
+                "source": "Test second source",
+            }
+        ]
+    )
+    assert (
+        post("import", text=duplicate, merge=True, save=True)[0]["result"] == "Merged"
+    )
+    b = client.get("/api/business/1").json()
+    assert b["contact"] == "Public desk" and b["industry"] == "Hardware stores"
+    assert {s["source"] for s in b["sources"]} == {
+        "Synthetic test only",
+        "Test second source",
+    }
+    assert all(s["observed"] for s in b["sources"])
+    post("correct/1", fields={"contact": "=formula", "url": "https://example.org"})
+    response = client.post("/api/export", json=dict(ids=list(range(1, 101))))
+    data = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert len(data) == 100 and data[0]["contact"] == "'=formula"
+    assert data[0]["source"] == "Synthetic test only"
+    post("bulk", ids=[1, 2], action="classify", industry="Retail stores")
+    post("bulk", ids=[1, 2], action="retain", until="2020-01-01")
+    assert (
+        len(client.get("/api/business?expired=true&industry=Retail%20stores").json())
+        == 2
+    )
+    post("document/2", kind="Proposal", body="protected")
+    assert (
+        client.post(
+            "/api/bulk", json=dict(ids=[1, 2], action="erase", confirm=True)
+        ).status_code
+        == 409
+    )
+    assert client.get("/api/business/1").status_code == 200
+    post("bulk", ids=[1], action="erase", confirm=True)
+    assert client.get("/api/business/1").status_code == 404
+
+
+def test_discovery_recovery(signed_in, monkeypatch):
+    import socket, httpx
+    from automation.worker import recover, tick
+
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, 0, ("93.184.216.34", 443))]
+    )
+    calls = []
+
+    def transport(self, request):
+        calls.append(request.url)
+        return httpx.Response(
+            503 if len(calls) == 1 else 200,
+            headers={"content-type": "text/csv"},
+            stream=httpx.ByteStream(b"name,town\nSynthetic fixture,Graskop"),
+        )
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", transport)
+    url = "https://example.org/permitted.csv"
+    post("feeds", url=url, permission="Synthetic test only")
+    for key in ["test-first", "test-retry"]:
+        post("discover", feed=1, request=key, due="2020-01-01T10:00")
+        if key == "test-retry":
+            with engine.begin() as c:
+                c.exec_driver_sql("update feed set last_fetch=null")
+                c.exec_driver_sql("update job set state='RUNNING' where id=2")
+            engine.dispose()
+            recover()
+        tick()
+    tick()
+    assert len(calls) == 2
+    assert {j["state"] for j in client.get("/api/jobs").json()} == {
+        "COMPLETED",
+        "FAILED",
+    }
+    assert client.get("/api/overview").json()["businesses"] == 1
+    assert client.get("/api/discovery").json()["history"][0]["origin"] == url
+    assert client.get("/api/business/1").json()["municipality"] == "Thaba Chweu"
+
+
+def test_upgrade_existing_database(tmp_path):
+    import sys, subprocess, sqlite3
+
+    path = tmp_path / "old.db"
+    env = {**os.environ, "KH_DB": str(path)}
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "001"], env=env, check=True
+    )
+    db = sqlite3.connect(path)
+    db.execute(
+        "insert into business(name,identity,source,created) values('Synthetic prior','syntheticprior|','Original','2026-01-01 00:00:00')"
+    )
+    db.commit()
+    db.close()
+    for _ in range(2):
+        subprocess.run([sys.executable, "-m", "backend.db"], check=True, env=env)
+        db = sqlite3.connect(path)
+        assert db.execute(
+            "select name,attribution.source,observed from business join attribution on business.id=bid"
+        ).fetchall() == [("Synthetic prior", "Original", "2026-01-01 00:00:00")]
+        assert not db.execute("pragma foreign_key_check").fetchall()
+        db.close()
+
+
+def test_same_file_merge(signed_in):
+    data = "name,contact,source\nSynthetic,,A\nSynthetic,Desk,B"
+    assert post("import", text=data)[1]["additions"] == {"contact": "Desk"}
+    assert post("import", text=data, save=True, merge=True)[1]["result"] == "Merged"
+    b = client.get("/api/business/1").json()
+    assert b["contact"] == "Desk" and len(b["sources"]) == 2
+    for bad in ["name,name\na,b", "name\n" + "row\n" * 501]:
+        assert (
+            client.post("/api/import", json=dict(text=bad, save=True)).status_code
+            == 400
+        )
+
+
+def test_feed_guardrails(signed_in, monkeypatch):
+    import socket
+
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *a, **kw: [(0, 0, 0, 0, ("127.0.0.1", 443))]
+    )
+    for url in [
+        "https://example.org/test",
+        "http://example.org",
+        "https://example.org/?token=test",
+    ]:
+        assert (
+            client.post(
+                "/api/feeds", json=dict(url=url, permission="Synthetic")
+            ).status_code
+            == 400
+        )

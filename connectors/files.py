@@ -4,11 +4,19 @@ import csv, io, json, re
 def parse(text):
     text = text.lstrip("\ufeff \r\n\t")
     try:
-        items = (
-            json.loads(text)
-            if text.startswith("[")
-            else list(csv.DictReader(io.StringIO(text), strict=True))
-        )
+        if text.startswith("["):
+            items = json.loads(text)
+        else:
+            reader = csv.DictReader(io.StringIO(text), strict=True)
+            if not reader.fieldnames or len(set(reader.fieldnames)) != len(
+                reader.fieldnames
+            ):
+                raise ValueError
+            items = []
+            for item in reader:
+                if len(items) >= 500:
+                    raise ValueError
+                items.append(item)
     except csv.Error as exc:
         raise ValueError from exc
     if not items or len(items) > 500:
@@ -23,8 +31,9 @@ def parse(text):
             raise ValueError
         r = {
             k: " ".join(item.get(k, "").split())
-            for k in "name location industry contact url source".split()
+            for k in "name location industry contact url source town municipality province".split()
         }
+        r["location"] = r["location"] or r["town"]
         r["source"] = r["source"] or "Local import"
         r["identity"] = "|".join(
             re.sub(r"\W", "", r[k].casefold()) for k in ("name", "location")

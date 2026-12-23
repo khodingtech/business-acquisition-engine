@@ -12,3 +12,5 @@ $env:KH_DB = 'data/restored.db'
 ~~~
 
 Wait for Verified after each copy. The SQLite backup API copies committed records, clears the session and checks integrity and foreign keys. Only restore trusted files. Check records after signing in. Remove-Item Env:KH_DB in PowerShell switches future launches back to the original. Backups contain confidential information. Protect with OS encryption and restrict folder access.
+
+Revision 002 adds town, municipality, province, review dates, source observations, feeds and import history. Existing records keep their original IDs and timestamps. Alembic runs in a SQLite write transaction. Stop the app before backup. After an upgrade revert only by opening a pre-upgrade copy with the corresponding prior code. No destructive downgrade is supplied.

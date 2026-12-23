@@ -121,3 +121,33 @@ pre {
     width: 100%;
   }
 }
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 12px 0;
+  color: var(--accent);
+}
+details {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.stat {
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 14px;
+  text-transform: capitalize;
+  color: var(--muted);
+}
+.stat strong {
+  display: block;
+  color: var(--ink);
+  font-size: 24px;
+}
+input[type="checkbox"] {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  vertical-align: middle;
+}

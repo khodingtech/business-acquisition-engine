@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -21,7 +21,7 @@ from sqlalchemy.exc import OperationalError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from automation.worker import lifespan
-from connectors.files import parse, valid_url
+from backend.discovery import router as discovery_router
 from intelligence.score import calculate
 from intelligence.site import fetch
 from reports.pdf import render
@@ -161,46 +161,7 @@ def overview():
         )[0]
 
 
-class Batch(BaseModel):
-    text: str
-    save: bool = False
-
-
-@api.post("/import")
-def batch(b: Batch):
-    with engine.begin() as c:
-        c.exec_driver_sql("begin immediate")
-        try:
-            records = parse(b.text)
-        except (ValueError, TypeError, KeyError, RecursionError):
-            raise HTTPException(
-                400,
-                "Invalid file. Use UTF-8 CSV with name header or a JSON array of objects, maximum 500 rows.",
-            )
-        seen = set()
-        for r in records:
-            key = r.pop("identity")
-            if (
-                not valid_url(r["url"])
-                or not r["name"]
-                or not key.split("|")[0]
-                or max(map(len, r.values())) > 300
-            ):
-                r["result"] = "Invalid"
-            elif key in seen or rows(
-                c, "select id from business where identity=?", key
-            ):
-                r["result"] = "Duplicate"
-            else:
-                seen.add(key)
-                if b.save:
-                    bid = c.exec_driver_sql(
-                        "insert into business(name,location,industry,contact,url,source,identity) values(?,?,?,?,?,?,?)",
-                        (*r.values(), key),
-                    ).lastrowid
-                    log(c, bid, "Stage", "Discovered")
-                r["result"] = "Saved" if b.save else "Ready"
-        return records
+api.include_router(discovery_router)
 
 
 def business(c, id):
@@ -209,22 +170,16 @@ def business(c, id):
     return found[0]
 
 
-@api.get("/business")
-def search(q: str = "", offset: int = Query(0, ge=0, le=2147483647)):
-    with engine.connect() as c:
-        return rows(
-            c,
-            "select *, (select json_extract(detail,'$.score') from activity where bid=business.id and kind='Score' order by id desc limit 1) as score from business where instr(lower(name||' '||location||' '||industry||' '||stage),lower(?)) order by score desc,id desc limit 50 offset ?",
-            q,
-            offset,
-        )
-
-
 @api.get("/business/{id}")
 def profile(id: RecordID):
     with engine.connect() as c:
         return dict(
             **business(c, id),
+            sources=rows(
+                c,
+                "select source,observed from attribution where bid=? order by id desc limit 100",
+                id,
+            ),
             history=rows(
                 c, "select * from activity where bid=? order by id desc limit 100", id
             ),
@@ -263,6 +218,8 @@ def audit(id: RecordID, p: Permission):
     finally:
         audit_lock.release()
     with engine.begin() as c:
+        c.exec_driver_sql("begin immediate")
+        require(business(c, id)["url"] == url, "Website changed during audit", 409)
         log(c, id, "Website", json.dumps(result))
         calculate(c, business(c, id))
     return result
@@ -392,7 +349,7 @@ def jobs():
     with engine.connect() as c:
         return rows(
             c,
-            "select j.*,b.name from job j join business b on b.id=j.bid order by j.updated desc,j.id desc limit 100",
+            "select j.*,coalesce(b.name,f.url) name from job j left join business b on b.id=j.bid left join feed f on f.id=j.feed_id order by j.updated desc,j.id desc limit 100",
         )
 
 

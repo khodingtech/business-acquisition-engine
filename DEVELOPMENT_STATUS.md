@@ -1,8 +1,18 @@
-# Day 1 · Foundation verification
+# Development status · 0.2.0
 
-Development milestone 0.1.1. The original baseline was f5f31d0. The Windows [verification of b257571](https://github.com/khodingtech/business-acquisition-engine/actions/runs/51338831909) passed including start.ps1, installation, browser restart and first-run database creation. The local 0.1.1 suite passed 18 pytest cases and the production build. See TESTING.md for benchmark methodology. The release tag requires fresh Windows CI. Budget R0. Deadline 1 January 2027.
+## Day 2 · Business discovery
 
-## Evidence
+Development only. R0 budget. Target 1 January 2027. Release tags require successful Windows verification of the associated commit. No production approval.
+
+- Migration 002 extends the existing SQLite data. New discovery API and connector modules share validation across registration, CSV, JSON and permission-based HTTPS jobs. The React workspace includes merge review, corrections, category and geographic fields, search, selection, CSV export, history, counters and retention review.
+- Local Linux checks passed. Locked sync, dependency validation, production frontend build, 23 pytest cases and the Chromium workflow passed. One Starlette TestClient deprecation warning remains. See TESTING.md for measurements.
+- Isolated acceptance run saved 100 synthetic records, skipped a duplicate, rejected two invalid rows and exported all 100. It verified source history, row filtering, bulk changes, CSV formula escaping and transactional erasure. Browser verification reached 100 stored records after a second restart. A populated revision 001 database retained attribution through two upgrade runs. Mock transport verified failed feed handling, rescheduling and interrupted-job recovery. No real businesses were added and no live publisher was queried.
+- Remaining scope includes founder laptop measurements, reviewing the open Pillow risk before production, and checking a real feed only with publisher permission. Exact matches, manual review, retention exclusions, feed restrictions and page sizes are documented in LIMITATIONS.md.
+
+## Day 1 · Foundation
+
+Tagged v0.1.1 at 6cee193 after [Windows run 51339792307](https://github.com/khodingtech/business-acquisition-engine/actions/runs/51339792307) passed installation, tests, Chromium and start.ps1. This closes the development CI gate. Founder hardware and production risk acceptance remain open.
+## Historical evidence for the 0.1.0 baseline
 
 - Confirmed origin/main and HEAD at the reported SHA before editing. Checked the 42 tracked files, manifests, locks, scripts, migration, code, tests and documentation.
 - [GitHub Actions run 51336504386](https://github.com/khodingtech/business-acquisition-engine/actions/runs/51336504386) succeeded for the original push. The windows-latest job passed install.ps1, pytest, Playwright installation and tests/browser.py. That workflow launched Python directly. It did not run start.ps1 or the current changes.

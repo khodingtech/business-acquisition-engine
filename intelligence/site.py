@@ -2,7 +2,7 @@ import ipaddress, socket, time, httpx
 from bs4 import BeautifulSoup
 
 
-def fetch(url):
+def public_host(url):
     u = httpx.URL(url)
     if (
         u.scheme not in ("http", "https")
@@ -22,6 +22,13 @@ def fetch(url):
         not i.is_global or i.is_multicast or i in ipaddress.ip_network("192.0.0.0/24")
         for i in ips
     ):
+        raise ValueError
+    return u, host, ips
+
+
+def fetch(url, feed=False):
+    u, host, ips = public_host(url)
+    if feed and u.scheme != "https":
         raise ValueError
     start = time.monotonic()
     with (
@@ -44,7 +51,18 @@ def fetch(url):
             redirect=response.is_redirect,
             confidence="Verified HTTP response",
         )
-        if (
+        if feed:
+            if (
+                response.status_code != 200
+                or response.headers.get("content-type", "")
+                .split(";")[0]
+                .strip()
+                .lower()
+                not in ("text/csv", "application/json")
+                or response.headers.get("content-encoding", "identity") != "identity"
+            ):
+                raise ValueError
+        elif (
             response.status_code != 200
             or "text/html" not in response.headers.get("content-type", "")
             or response.headers.get("content-encoding", "identity") != "identity"
@@ -55,6 +73,8 @@ def fetch(url):
             buf.extend(chunk)
             if len(buf) > 512000 or time.monotonic() - start > 10:
                 raise ValueError
+        if feed:
+            return buf.decode("utf-8-sig")
         result["load_ms"] = round((time.monotonic() - start) * 1000)
         page = BeautifulSoup(bytes(buf), "html.parser")
         result.update(

@@ -151,3 +151,27 @@ input[type="checkbox"] {
   accent-color: var(--accent);
   vertical-align: middle;
 }
+.intel table {
+  width: 100%;
+  text-align: left;
+  table-layout: fixed;
+}
+.intel th,
+.intel td {
+  border-bottom: 1px solid var(--line);
+  padding: 10px;
+  vertical-align: top;
+}
+.intel small {
+  display: block;
+  color: var(--muted);
+}
+.intel summary {
+  overflow-wrap: anywhere;
+}
+.intel [role="status"] {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 1;
+}

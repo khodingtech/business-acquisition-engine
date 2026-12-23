@@ -79,7 +79,9 @@ def test_audit(business_record, monkeypatch):
             fetch(url)
     monkeypatch.setattr(
         "backend.app.fetch",
-        lambda url: dict(source=url, title=False, viewport=True, description=False),
+        lambda url, **kwargs: dict(
+            source=url, title=False, viewport=True, description=False
+        ),
     )
     assert not post("audit/1", permitted=True)["title"]
     assert client.post("/api/audit/1", json={"permitted": False}).status_code == 400
@@ -210,7 +212,7 @@ def test_html(monkeypatch):
 def test_network_failure(business_record, monkeypatch):
     from backend.app import audit, Permission
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise TimeoutError
 
     monkeypatch.setattr("backend.app.fetch", fail)
@@ -257,12 +259,15 @@ def test_session_and_routes(signed_in):
     from backend.discovery import router
 
     routes = [r for r in api.routes if isinstance(r, APIRoute)] + router.routes
-    assert len(routes) == 23
+    from backend.intelligence import router as intel
+
+    routes += intel.routes
+    assert len(routes) == 31
     for route in routes:
         if isinstance(route, APIRoute):
             path = (
                 "" if route.path.startswith("/api/") else "/api"
-            ) + route.path.format(number=1, id=1, bid=1)
+            ) + route.path.format(number=1, id=1, bid=1, aid=1, oid=1, fmt="csv")
             assert (
                 client.request(next(iter(route.methods)), path, json={}).status_code
                 == 401
@@ -279,7 +284,7 @@ def test_migrate_twice_and_filter(business_record):
     with engine.connect() as c:
         assert (
             c.exec_driver_sql("select version_num from alembic_version").scalar()
-            == "002"
+            == "003"
         )
         assert c.exec_driver_sql("pragma journal_mode").scalar() == "wal"
         assert c.exec_driver_sql("pragma foreign_keys").scalar() == 1
@@ -505,3 +510,339 @@ def test_feed_guardrails(signed_in, monkeypatch):
             ).status_code
             == 400
         )
+
+
+@pytest.fixture
+def public_pages(monkeypatch):
+    """Exercise the HTTP client and DNS pinning without opening external sockets."""
+    import httpx, socket
+    from intelligence import policy
+    from types import SimpleNamespace
+
+    clock = [100.0]
+    monkeypatch.setattr(policy, "_last", {})
+    monkeypatch.setattr(
+        policy,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: clock[0],
+            sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+        ),
+    )
+    pages = {
+        "/robots.txt": (200, "text/plain", b"User-agent: *\nDisallow: /private"),
+        "/": (
+            200,
+            "text/html",
+            b'<html lang="en"><body><h1>Sample</h1><a href="/gone">Sample</a><img src="/broken"><a href="mailto:desk@example.org">contact</a><a href="https://instagram.com/example">profile</a><form><textarea></textarea></form><script type="application/ld+json">{"@type":"Service","name":"Fixture","offers":{"price":"20","priceCurrency":"ZAR"}}</script></body></html>',
+        ),
+        "/sitemap.xml": (200, "application/xml", b"<urlset/>"),
+        "/gone": (404, "text/plain", b""),
+        "/broken": (410, "image/png", b""),
+    }
+    seen = []
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *a, **kw: [(0, 0, 0, 0, ("93.184.216.34", 443))]
+    )
+
+    def respond(self, request):
+        assert request.url.host == "93.184.216.34"
+        assert (
+            request.extensions["sni_hostname"]
+            == request.headers["host"]
+            == "example.org"
+        )
+        seen.append(request.url.path)
+        item = pages[request.url.path]
+        if isinstance(item, Exception):
+            raise item
+        code, kind, body = item
+        return httpx.Response(
+            code,
+            headers=(
+                {"location": kind} if 300 <= code < 400 else {"content-type": kind}
+            ),
+            stream=httpx.ByteStream(body),
+        )
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", respond)
+    return pages, seen
+
+
+def read_audit(aid):
+    r = client.get(f"/api/intelligence/audit/{aid}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_intelligence_reports(business_record, public_pages):
+    data = client.get("/api/intelligence").json()
+    config = data["config"]
+    config["prices"]["links"] = 50000
+    config["weights"]["title"] = 4
+    post("intelligence/settings", **config)
+    aid = post("audit/1", permitted=True)["audit_id"]
+    engine.dispose()
+    a = read_audit(aid)
+    assert a["state"] == "COMPLETED", a
+    items = {f["code"]: f for f in a["findings"]}
+    for f in a["findings"]:
+        assert (
+            f["audit_id"] == aid
+            and f["business_id"] == 1
+            and f["observed"]
+            and f["excerpt"]
+        )
+        if "opportunity" in f:
+            assert f["state"] == "Verified" and f["passed"] is False
+    assert items["links"]["value"] == items["images"]["value"] == 1
+    assert items["title"]["value"] is False and items["description"]["value"] is False
+    assert items["prices"]["value"] == ["Fixture · ZAR 20"]
+    assert items["email"]["value"] and "desk@example.org" not in str(a)
+    assert items["overflow"]["state"] == "Unknown"
+    assert items["telephone"]["state"] == "Unknown"
+    assert a["scores"]["SEO readiness"]["factors"]["title"] == [False, 4]
+    o = items["links"]["opportunity"]
+    assert o["cents"] == 50000 and not o["approved"]
+    post("intelligence/approve/" + str(o["id"]), approved=True)
+    assert any(
+        f.get("opportunity", {}).get("approved") for f in read_audit(aid)["findings"]
+    )
+    for fmt, marker in [("csv", b"business_id,audit_id"), ("pdf", b"%PDF")]:
+        assert marker in client.get(f"/api/intelligence/export/{aid}/{fmt}").content
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "redirect",
+        "blocked",
+        "unavailable",
+        "oversize",
+        "timeout",
+        "robots",
+        "rebind",
+        "threshold",
+    ],
+)
+def test_safe_audit(business_record, public_pages, reason, monkeypatch):
+    import socket, httpx
+
+    pages, seen = public_pages
+    if reason == "redirect":
+        pages["/ok"] = pages["/"]
+        pages["/"] = (301, "/ok", b"")
+    elif reason == "blocked":
+        pages["/"] = (302, "http://127.0.0.1/private", b"")
+    elif reason == "unavailable":
+        pages["/"] = (503, "text/html", b"")
+    elif reason == "oversize":
+        pages["/"] = (200, "text/html", b"x" * 512001)
+    elif reason == "timeout":
+        pages["/"] = httpx.ReadTimeout("fixture")
+    elif reason == "robots":
+        pages["/robots.txt"] = (200, "text/plain", b"User-agent: *\nDisallow: /")
+    elif reason == "rebind":
+        monkeypatch.setattr(
+            socket,
+            "getaddrinfo",
+            lambda *a, **kw: [
+                (0, 0, 0, 0, ("127.0.0.1" if seen else "93.184.216.34", 443))
+            ],
+        )
+    elif reason == "threshold":
+        pages["/"] = (429, "text/html", b"")
+    a = read_audit(post("audit/1", permitted=True)["audit_id"])
+    if reason == "redirect":
+        assert "/ok" in seen and a["summary"]["redirect"]
+        assert any(f["code"] == "redirect" for f in a["findings"])
+    else:
+        assert a["state"] in ("PARTIAL", "FAILED")
+        assert not any("opportunity" in f for f in a["findings"])
+        assert a["scores"]["SEO readiness"]["score"] is None
+        assert len(seen) <= 2
+        if reason in ("robots", "rebind"):
+            assert seen == ["/robots.txt"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "ftp://example.org",
+        "https://127.0.0.1",
+        "https://[::1]",
+        "https://10.0.0.1",
+        "https://192.0.2.1",
+        "https://169.254.169.254",
+        "https://example.org:8443",
+        "https://user@example.org",
+        "https://example.org/?key=x",
+    ],
+)
+def test_invalid_audit_targets(url):
+    from intelligence.site import public_host
+
+    with pytest.raises(ValueError):
+        public_host(url)
+
+
+def test_batch_recovery_comparison(business_record, public_pages):
+    from automation.worker import recover, tick
+
+    post("import", text="name,url\nPeer fixture,https://example.org", save=True)
+    payload = dict(ids=[1, 2], permitted=True, request="batch-test")
+    first, second = post("intelligence/queue", **payload)
+    assert client.post("/api/intelligence/queue", json=payload).status_code == 409
+    with engine.begin() as c:
+        c.exec_driver_sql("update job set state='RUNNING' where bid=1")
+        c.exec_driver_sql("update audit set state='RUNNING' where bid=1")
+    recover()
+    tick()
+    tick()
+    post("intelligence/peer/1", other=2)
+    a = read_audit(first)
+    assert a["peers"][0]["latest"] == second
+    assert any("Recovered" in e["message"] for e in a["events"])
+    assert a["progress"] == 100 and a["state"] == "COMPLETED"
+    assert len(client.get("/api/intelligence").json()["audits"]) == 2
+
+
+def test_cancel_running_and_pending(business_record, public_pages, monkeypatch):
+    from automation.worker import tick
+    from intelligence import policy
+
+    aid = post("intelligence/queue", ids=[1], permitted=True, request="pending-key")[0]
+    post("intelligence/cancel/" + str(aid))
+    tick()
+    assert read_audit(aid)["state"] == "CANCELLED"
+    aid = post("intelligence/queue", ids=[1], permitted=True, request="running-key")[0]
+    original = policy.request
+
+    def cancel_during_read(*args, **kwargs):
+        from intelligence.execution import cancel
+
+        with engine.begin() as c:
+            assert cancel(c, aid)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(policy, "request", cancel_during_read)
+    tick()
+    a = read_audit(aid)
+    assert a["state"] == "CANCELLED" and not a["findings"]
+
+
+def test_browser_failure_and_retry(business_record, public_pages, monkeypatch):
+    import httpx
+    from automation.worker import tick
+
+    pages, seen = public_pages
+    original = pages["/"]
+    pages["/"] = httpx.ReadTimeout("fixture")
+    post("intelligence/settings", retries=1)
+    aid = post(
+        "intelligence/queue",
+        ids=[1],
+        browser=True,
+        permitted=True,
+        request="retry-case",
+    )[0]
+    tick()
+    assert read_audit(aid)["state"] == "PENDING"
+
+    def fail(body):
+        raise RuntimeError
+
+    monkeypatch.setattr("intelligence.mobile.measure", fail)
+    pages["/"] = original
+    with engine.begin() as c:
+        c.exec_driver_sql("update job set due=0")
+    tick()
+    a = read_audit(aid)
+    assert a["state"] == "PARTIAL"
+    f = next(f for f in a["findings"] if f["code"] == "overflow")
+    assert f["state"] == "Check failed" and "opportunity" not in f
+
+
+def test_offline_mobile():
+    from intelligence.mobile import measure
+
+    assert (
+        measure(
+            b'<div style="width:900px">Test</div><script>document.body.remove()</script>'
+        )
+        >= 510
+    )
+
+
+def test_interrupted_manual_retry_and_rules(business_record, public_pages):
+    from intelligence.execution import create
+    from automation.worker import recover, tick
+
+    pages, seen = public_pages
+    pages["/"] = (
+        200,
+        "text/html",
+        b'<html lang="en"><title>Sample</title><meta name="description" content="Sample"><meta name="viewport" content="width=device-width"><h1>Sample</h1><a href="/private">Contact</a><a href="/booking">Booking</a></html>',
+    )
+    pages["/booking"] = (200, "text/html", b"")
+    with engine.begin() as c:
+        aid = create(c, dict(id=1, url="https://example.org"))
+    recover()
+    with engine.begin() as c:
+        c.exec_driver_sql("update job set due=0")
+    tick()
+    a = read_audit(aid)
+    assert "/private" not in seen
+    assert not any(f.get("opportunity") for f in a["findings"])
+    assert (
+        next(f["state"] for f in a["findings"] if f["code"] == "booking") == "Estimated"
+    )
+    assert a["scores"]["Mobile experience"]["coverage"] == 50
+    assert a["scores"]["Mobile experience"]["score"] == 100
+
+
+def test_audit_caps_and_approval(business_record, public_pages):
+    for options in [
+        dict(delay=0),
+        dict(samples=4),
+        dict(retries=3),
+        dict(prices={"links": -1}),
+        dict(weights={}),
+    ]:
+        assert (
+            client.post("/api/intelligence/settings", json=options).status_code == 422
+        )
+    assert (
+        client.post(
+            "/api/intelligence/queue",
+            json=dict(ids=[1], permitted=False, request="test-no-approval"),
+        ).status_code
+        == 400
+    )
+    pages, seen = public_pages
+    pages["/robots.txt"] = (200, "text/plain", b"User-agent: *\nCrawl-delay: 30")
+    a = read_audit(post("audit/1", permitted=True)["audit_id"])
+    assert a["state"] == "FAILED" and seen == ["/robots.txt"]
+
+
+def test_intelligence_upgrade(tmp_path):
+    import subprocess, sys, sqlite3
+
+    env = {**os.environ, "KH_DB": str(tmp_path / "v2.db")}
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "002"], env=env, check=True
+    )
+    db = sqlite3.connect(env["KH_DB"])
+    db.execute("insert into business(name,identity) values('Synthetic','old')")
+    db.execute("insert into activity(bid,kind,detail) values(1,'Website','{}')")
+    db.commit()
+    db.close()
+    subprocess.run([sys.executable, "-m", "backend.db"], env=env, check=True)
+    db = sqlite3.connect(env["KH_DB"])
+    assert db.execute("select version_num from alembic_version").fetchone()[0] == "003"
+    assert (
+        db.execute("select count(*) from activity where kind='Website'").fetchone()[0]
+        == 1
+    )
+    assert db.execute("select count(*) from audit").fetchone()[0] == 0
+    db.close()

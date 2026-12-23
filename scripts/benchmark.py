@@ -104,7 +104,11 @@ def run(folder):
             proc.wait(timeout=15)
     try:
 
-        def response(*args):
+        def response(self, req):
+            if req.url.path == "/robots.txt":
+                return httpx.Response(404)
+            if req.url.path == "/sitemap.xml":
+                return httpx.Response(404)
             return httpx.Response(
                 200,
                 headers={"content-type": "text/html"},

@@ -1,4 +1,8 @@
-import ipaddress, socket, time, httpx
+import ipaddress
+import socket
+import time
+
+import httpx
 from bs4 import BeautifulSoup
 
 
@@ -6,6 +10,10 @@ def public_host(url):
     u = httpx.URL(url)
     if (
         u.scheme not in ("http", "https")
+        or u.query
+        or u.fragment
+        or "\\" in url
+        or len(url) > 1000
         or u.port
         or u.userinfo
         or not u.host
@@ -17,6 +25,8 @@ def public_host(url):
         ipaddress.ip_address(info[4][0])
         for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     ]
+    if any(not i.is_global or i.is_reserved or i.is_multicast for i in ips):
+        raise ValueError
     ips = [i for i in ips if i.version == 4]
     if not ips or any(
         not i.is_global or i.is_multicast or i in ipaddress.ip_network("192.0.0.0/24")
@@ -26,7 +36,7 @@ def public_host(url):
     return u, host, ips
 
 
-def fetch(url, feed=False):
+def request(url, feed=False, raw=False):
     u, host, ips = public_host(url)
     if feed and u.scheme != "https":
         raise ValueError
@@ -51,7 +61,20 @@ def fetch(url, feed=False):
             redirect=response.is_redirect,
             confidence="Verified HTTP response",
         )
-        if feed:
+        if raw:
+            result["type"] = (
+                response.headers.get("content-type", "")
+                .partition(";")[0]
+                .lower()
+                .strip()
+            )
+            result["location"] = response.headers.get("location", "")
+            result["body"] = b""
+            if response.status_code != 200:
+                return result
+            if response.headers.get("content-encoding", "identity") != "identity":
+                raise ValueError
+        elif feed:
             if (
                 response.status_code != 200
                 or response.headers.get("content-type", "")
@@ -73,6 +96,12 @@ def fetch(url, feed=False):
             buf.extend(chunk)
             if len(buf) > 512000 or time.monotonic() - start > 10:
                 raise ValueError
+        if raw:
+            return dict(
+                result,
+                body=bytes(buf),
+                load_ms=round((time.monotonic() - start) * 1000),
+            )
         if feed:
             return buf.decode("utf-8-sig")
         result["load_ms"] = round((time.monotonic() - start) * 1000)
@@ -85,3 +114,7 @@ def fetch(url, feed=False):
             contact_link=bool(page.select_one('a[href^="mailto:"],a[href^="tel:"]')),
         )
         return result
+
+
+def fetch(url, feed=False):
+    return request(url, feed)

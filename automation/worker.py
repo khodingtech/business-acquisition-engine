@@ -1,13 +1,33 @@
-from backend.db import engine, rows, log
-from intelligence.score import calculate
-from apscheduler.schedulers.background import BackgroundScheduler
-from connectors.discovery import ingest
-from intelligence.site import fetch
 from contextlib import asynccontextmanager
+
+from apscheduler.schedulers.background import BackgroundScheduler
+
+from backend.db import engine, log, rows
+from connectors.discovery import ingest
+from intelligence import execution
+from intelligence.score import calculate
+from intelligence.site import fetch
 
 
 def recover():
     with engine.begin() as c:
+        c.exec_driver_sql(
+            "insert into audit_event(audit,message) select id,'Recovered after interruption' from audit where state='RUNNING'"
+        )
+        c.exec_driver_sql(
+            "update audit set state='PENDING',progress=0 where state='RUNNING' and job is not null"
+        )
+        for a in rows(
+            c, "select id,bid from audit where state='RUNNING' and job is null"
+        ):
+            job = c.exec_driver_sql(
+                "insert into job(bid,kind,note,due,request) values(?,'Audit','Recovered manual audit',unixepoch()+30,?)",
+                (a["bid"], "recover-audit:" + str(a["id"])),
+            ).lastrowid
+            c.exec_driver_sql(
+                "update audit set job=?,state='PENDING',progress=0 where id=?",
+                (job, a["id"]),
+            )
         c.exec_driver_sql("update job set state='PENDING' where state='RUNNING'")
 
 
@@ -21,6 +41,13 @@ def tick():
         return
     j = j[0]
     try:
+        if j["kind"] == "Audit":
+            with engine.connect() as c:
+                aid = c.exec_driver_sql(
+                    "select id from audit where job=?", (j["id"],)
+                ).scalar()
+            execution.execute(aid)
+            return
         if j["kind"] == "Discovery":
             with engine.begin() as c:
                 source = rows(
@@ -59,6 +86,16 @@ def tick():
                 raise ValueError
     except Exception:
         with engine.begin() as c:
+            if j["kind"] == "Audit":
+                c.exec_driver_sql(
+                    "update job set state='FAILED',updated=unixepoch(),note='Audit processing failed' where id=? and state='RUNNING'",
+                    (j["id"],),
+                )
+                c.exec_driver_sql(
+                    "update audit set state='FAILED',finished=current_timestamp where job=? and state='RUNNING'",
+                    (j["id"],),
+                )
+                return
             if j["kind"] == "Discovery":
                 c.exec_driver_sql(
                     "update job set state='FAILED',note='Check permission, rate limits, HTTPS, file format and source availability before rescheduling.',updated=unixepoch() where id=? and state='RUNNING'",

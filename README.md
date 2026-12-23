@@ -1,20 +1,24 @@
 # Khoding Technologies · Business Acquisition Engine
 
-Local acquisition workspace for one operator. Development build 0.2.0. Begin with [installation](INSTALLATION.md), then [the operator guide](USER_GUIDE.md). See [verified status](DEVELOPMENT_STATUS.md), [privacy](PRIVACY.md) and [release gaps](LIMITATIONS.md) before using real records.
+Local acquisition workspace for one operator. Development build 0.3.0. Begin with [installation](INSTALLATION.md), then [the operator guide](USER_GUIDE.md). See [verified status](DEVELOPMENT_STATUS.md), [privacy](PRIVACY.md) and [release gaps](LIMITATIONS.md) before using real records.
 
 The React build is served by FastAPI. No SaaS subscription, browser extension, API key or hosted database is required. Initial dependency downloads need internet. Public website checks make individual outbound requests. Local records remain in data/local.db by default.
 
 ## Business discovery
 
-Open Businesses to register records, preview UTF-8 imports and schedule permission-based discovery. Select records to export a CSV, assign categories or set review dates. See [discovery operations](USER_GUIDE.md) and [privacy boundaries](PRIVACY.md). Before upgrading an existing installation, stop the server and follow [backup instructions](DATABASE.md). Startup upgrades the database to revision 002. Use the new version in a separate folder if testing with a copy.
+Open Businesses to register records, preview UTF-8 imports and schedule permission-based discovery. Select records to export a CSV, assign categories or set review dates. See [discovery operations](USER_GUIDE.md) and [privacy boundaries](PRIVACY.md). Before upgrading an existing installation, stop the server and follow [backup instructions](DATABASE.md). Startup upgrades the database to revision 003. Use the new version in a separate folder if testing with a copy.
 
-## Day 1 verification
+## Business intelligence
+
+Open Intelligence to run or schedule permission-based audits, inspect evidence, associate comparable businesses and export reports. Review [scope and scoring](USER_GUIDE.md) before use. The optional offline layout check requires Playwright Chromium. Set up Chromium before running the full suite. No live websites are needed to run the tests.
+
+## Local verification
 
 Development milestone 0.1.1 includes a Windows startup check and an isolated benchmark. Run .\.venv\Scripts\python.exe -m scripts.benchmark after installation. See [current evidence and release gates](DEVELOPMENT_STATUS.md) before treating this as a verified Windows build.
 
 ### Windows 11 PowerShell
 
-Extract the verification archive into a private folder. From the folder containing pyproject.toml, use Node 24 LTS with npm and Astral uv. Run the following commands individually and stop on any error. These tests use temporary data.
+Use a private checkout of the repository. From the folder containing pyproject.toml, use Node 24 LTS with npm and Astral uv. Run the following commands individually and stop on any error. These tests use temporary data.
 
 ~~~powershell
 node --version
@@ -24,8 +28,8 @@ uv lock --check
 uv pip check
 npm.cmd --prefix frontend ls
 npm.cmd --prefix frontend audit
-.\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\playwright.exe install chromium
+.\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe tests\browser.py
 ~~~
 
@@ -44,7 +48,7 @@ Invoke-RestMethod http://127.0.0.1:8000/setup
 Start-Process http://127.0.0.1:8000/
 ~~~
 
-Register a temporary account and enter a synthetic record. In the first window press Ctrl+C, run the following commands and sign in again. Confirm the same record appears. The database check should print 002, ok and an empty list.
+Register a temporary account and enter a synthetic record. In the first window press Ctrl+C, run the following commands and sign in again. Confirm the same record appears. The database check should print 003, ok and an empty list.
 
 ~~~powershell
 .\.venv\Scripts\python.exe -c "import os,sqlite3; db=sqlite3.connect(os.environ['KH_DB']); print(db.execute('select version_num from alembic_version').fetchone(), db.execute('pragma integrity_check').fetchone(), db.execute('pragma foreign_key_check').fetchall()); db.close()"

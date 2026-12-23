@@ -1,15 +1,12 @@
 import hashlib
-import json
 import secrets
 import time
 from collections import deque
 from datetime import datetime
 from decimal import Decimal
-from threading import Lock
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-import httpx
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path
@@ -22,8 +19,10 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from automation.worker import lifespan
 from backend.discovery import router as discovery_router
+from backend.intelligence import router as intelligence_router
+from intelligence import execution
+from intelligence.inspect_site import inspect as fetch
 from intelligence.score import calculate
-from intelligence.site import fetch
 from reports.pdf import render
 
 from .db import engine, log, rows
@@ -162,6 +161,7 @@ def overview():
 
 
 api.include_router(discovery_router)
+api.include_router(intelligence_router)
 
 
 def business(c, id):
@@ -190,39 +190,24 @@ class Permission(BaseModel):
     permitted: bool
 
 
-audit_lock = Lock()
-
-
 @api.post("/audit/{id}")
 def audit(id: RecordID, p: Permission):
     require(p.permitted, "Permission required")
-    with engine.connect() as c:
-        url = business(c, id)["url"]
-    require(audit_lock.acquire(blocking=False), "An audit is already running", 429)
-    try:
-        with engine.connect() as c:
-            require(
-                not rows(
-                    c,
-                    "select 1 from activity where bid=? and kind='Website' and created>datetime('now','-30 seconds')",
-                    id,
-                ),
-                "Wait 30 seconds between checks",
-                429,
-            )
-        result = fetch(url)
-    except (OSError, httpx.HTTPError, httpx.InvalidURL, ValueError):
-        result = dict(
-            source=url, confidence="Unknown", error="Check failed or URL blocked"
-        )
-    finally:
-        audit_lock.release()
     with engine.begin() as c:
         c.exec_driver_sql("begin immediate")
-        require(business(c, id)["url"] == url, "Website changed during audit", 409)
-        log(c, id, "Website", json.dumps(result))
-        calculate(c, business(c, id))
-    return result
+        b = business(c, id)
+        require(b["url"], "Register a website first")
+        require(
+            not rows(
+                c,
+                "select id from audit where bid=? and (state in ('PENDING','RUNNING') or created>datetime('now','-30 seconds'))",
+                id,
+            ),
+            "Active or recent audit. Wait 30 seconds.",
+            429,
+        )
+        aid = execution.create(c, b)
+    return execution.execute(aid, fetch)
 
 
 class Assessment(BaseModel):
@@ -356,6 +341,11 @@ def jobs():
 @api.post("/cancel/{id}")
 def cancel(id: RecordID):
     with engine.begin() as c:
+        c.exec_driver_sql("begin immediate")
+        aid = c.exec_driver_sql("select id from audit where job=?", (id,)).scalar()
+        if aid:
+            require(execution.cancel(c, aid), "Audit already finished")
+            return
         require(
             c.exec_driver_sql(
                 "update job set state='CANCELLED' where id=? and state='PENDING'", (id,)

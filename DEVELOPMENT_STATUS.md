@@ -1,4 +1,14 @@
-# Development status · 0.2.0
+# Development status · 0.3.0
+
+## Day 3 · Business intelligence
+
+Development milestone only. Budget R0. Deadline 1 January 2027. Windows verification of the release commit is required before tagging. Check the Verify workflow for the commit associated with the tag.
+
+- Extended the existing profile route and job queue. Revision 003 adds attributed evidence, audit history, progress, recovery, peer associations, settings and review decisions. No backfilled or synthetic business records.
+- React Intelligence supports business search, immediate and scheduled batches, settings, status, cancellation, evidence filtering, comparisons, recommendation review and PDF/CSV export. Existing lead scoring and financial documents remain separate.
+- Linux production frontend build, locked dependency checks, 48 pytest cases and Chromium workflow passed. The only pytest warning concerns the Starlette TestClient httpx deprecation. Controlled HTTP fixtures and actual offline Chromium are described in TESTING.md. No live third-party website was tested.
+- Pending production gates include founder laptop measurements, authorised live evidence review and the unresolved Pillow advisory. See SECURITY.md and LIMITATIONS.md before real use. Nothing is deployed or sent.
+
 
 ## Day 2 · Business discovery
 

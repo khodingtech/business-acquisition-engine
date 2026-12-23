@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 · Intelligence development milestone
+
+- Added bounded same-host website checks, optional offline mobile measurement, attributed observations, configurable descriptive scores and reviewable service suggestions.
+- Added the Intelligence workspace, historical evidence and execution logs, manually associated competitors, CSV findings and PDF reports.
+- Added persistent scheduled and batch audits, cancellation, timeout retries, restart recovery, migration 003 and fixture-based verification. ReportLab retained after reviewing alternatives. Pillow advisory remains open.
+
 ## 0.2.0 · Business discovery
 
 - Added migration 002, attributed import batches, reviewed duplicate merges, separate geography fields, public-contact corrections and searchable business filters.

@@ -1,3 +1,4 @@
+import Intelligence from "./Intelligence";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -9,6 +10,7 @@ import {
   Wallet,
   LogOut,
   Moon,
+  ScanSearch,
 } from "lucide-react";
 import "./style.css";
 let token = "";
@@ -131,29 +133,34 @@ function App() {
             <h2>
               <Layers /> Khoding
             </h2>
-            {["Overview", "Businesses", "Automations", "Finance"].map(
-              (n, i) => {
-                const Icon = [
-                  LayoutDashboard,
-                  Building2,
-                  CalendarClock,
-                  Wallet,
-                ][i];
-                return (
-                  <button
-                    key={n}
-                    className={page === n ? "active" : ""}
-                    onClick={() => {
-                      P(n);
-                      if (n === "Overview") run(async () => {});
-                    }}
-                  >
-                    <Icon size={18} />
-                    {n}
-                  </button>
-                );
-              },
-            )}
+            {[
+              "Overview",
+              "Businesses",
+              "Automations",
+              "Finance",
+              "Intelligence",
+            ].map((n, i) => {
+              const Icon = [
+                LayoutDashboard,
+                Building2,
+                CalendarClock,
+                Wallet,
+                ScanSearch,
+              ][i];
+              return (
+                <button
+                  key={n}
+                  className={page === n ? "active" : ""}
+                  onClick={() => {
+                    P(n);
+                    if (n === "Overview") run(async () => {});
+                  }}
+                >
+                  <Icon size={18} />
+                  {n}
+                </button>
+              );
+            })}
             <button onClick={() => document.body.classList.toggle("dark")}>
               <Moon size={18} />
               Theme
@@ -177,6 +184,9 @@ function App() {
             {notice}
             {page === "Businesses" && <Directory />}
             {page === "Automations" && <Records />}
+            {page === "Intelligence" && (
+              <Intelligence api={api} token={token} />
+            )}
             {page === "Finance" && <Records finance />}
             {page === "Overview" && (
               <>
@@ -334,7 +344,9 @@ function Directory() {
               <button
                 onClick={() =>
                   confirm(
-                    "Confirm permission to request " + b.url + " once?",
+                    "Confirm permission to audit " +
+                      b.url +
+                      " including same-host HTTPS, robots, sitemap and a bounded internal sample?",
                   ) && run(() => action("audit", { permitted: true }))
                 }
               >
@@ -770,7 +782,8 @@ function Records({ finance = false }) {
                 · Attempts {r.attempts}
               </p>
               {r.note}
-              {r.state === "PENDING" && (
+              {(r.state === "PENDING" ||
+                (r.kind === "Audit" && r.state === "RUNNING")) && (
                 <button
                   onClick={() =>
                     confirm("Cancel this job?") &&

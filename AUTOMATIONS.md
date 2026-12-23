@@ -13,3 +13,9 @@ An optional SALT adapter could accept execute(job_id, request_key, kind, payload
 In Businesses expand Permitted public feeds. Supply a permitted HTTPS endpoint serving UTF-8 text/csv or application/json and document permission. No logins, API tokens, query strings, compressed content or redirects. Schedule one Johannesburg time per source. The app rechecks public IPv4 resolution and pins the network address. A source has at least 60 seconds between fetch attempts. Honour any stricter publisher limits yourself.
 
 The job fetches outside the write transaction. Insertion, history and completion commit together. Crash recovery can repeat an idempotent GET. Network, permission and malformed file failures require manual review and a fresh schedule. Do not retry rate limits until the publisher permits it. Duplicate rows are skipped. No personal directories or outbound messages.
+
+## Audits
+
+One process-wide lock serialises website audits, including the optional Chromium worker. Scheduled runs use the persistent queue. Immediate profile audits run synchronously. Recovery converts interrupted immediate runs to queued work and requeues interrupted scheduled work. Restart may repeat permitted reads. Results, scores, recommendations and completion commit in one transaction. An active business cannot receive another audit until the first completes or is cancelled. Changed website registrations invalidate queued work.
+
+Progress is a request-budget indicator, not a time prediction. Cancellation is cooperative between reads and at the final transaction. In-flight operations can finish before cleanup. Timeout retries on the initial queued request are configurable from zero to two, with 30 and 60 second delays. Failed secondary checks produce partial evidence. A completed queue item may point to a PARTIAL audit. Consult its execution log and findings.

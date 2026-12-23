@@ -182,6 +182,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         page.get_by_text("Correct business details").click()
         fill("Correct Town", "Graskop")
         fill("Correct Source", "Synthetic second source")
+        fill("Correct Website URL", "https://fixture.invalid/")
         click("Save correction")
         page.get_by_text("Sources and retention").click()
         expect(
@@ -196,7 +197,9 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         expect(page.get_by_role("button", name="Sign in")).to_be_visible()
         server.terminate()
         server.wait()
-        server = subprocess.Popen(server.args)
+        args = server.args.copy()
+        args[args.index("backend.app:app")] = "fixture_app:app"
+        server = subprocess.Popen([*args, "--app-dir", "tests"])
         for _ in range(60):
             try:
                 page.goto("http://127.0.0.1:" + port)
@@ -205,6 +208,29 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
                 time.sleep(0.2)
         fill("Password (12+ characters)", "Synthetic-only-123")
         click("Sign in")
+        metric("Businesses", "100")
+        click("Intelligence")
+        page.get_by_text("New audit or batch", exact=True).click()
+        page.get_by_role("checkbox", name=re.compile("Other.*fixture")).check()
+        page.get_by_role("checkbox", name=re.compile("I have permission")).check()
+        click("Queue audits")
+        expect(page.get_by_text("COMPLETED · 100%", exact=True)).to_be_visible(
+            timeout=35000
+        )
+        click("Approve recommendation")
+        expect(
+            page.get_by_role("button", name="Approved", exact=False).first
+        ).to_be_visible()
+        fill("Filter findings", "description")
+        expect(
+            page.get_by_text(re.compile("^#[0-9]+ · Meta description"))
+        ).to_be_visible()
+        for ext in ("PDF", "CSV"):
+            with page.expect_download() as artifact:
+                click("Download " + ext)
+            assert artifact.value.path().stat().st_size > 100
+        click("All audits")
+        click("Overview")
         metric("Businesses", "100")
         import sqlite3
 

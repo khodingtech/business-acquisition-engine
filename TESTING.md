@@ -80,3 +80,17 @@ The isolated run uses 1,000 synthetic businesses and 1,000 synthetic tasks. Cred
 | Employee permission API | 6.182 ms |
 
 Additional regressions exercise endpoint authentication, grant changes and revocation, employee record scope, password replacement, snapshot restoration, 004 upgrades, historical data integrity, closure and reopening, suppression, dependencies, interrupted tasks, recurrence, activities, offer approval, onboarding replay, renewal and receipt separation. Browser coverage adds CRM filtering, task entry, creating an employee, report download, expired owner authentication, password change and the employee's scoped board.
+
+## Day 6 · Document Studio
+
+Run the standard installation, Chromium setup, pytest and browser commands above. Then run the following in PowerShell.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m scripts.benchmark --studio
+~~~
+
+This exercise uses a temporary server, disposable database, synthetic businesses and a mocked website transport. Eleven sequential samples per operation yield median elapsed milliseconds over localhost. Approval timing includes creating a draft, requesting review and recording internal approval. The batch measures one sequential set of twenty drafts. This does not simulate sending, signing or receiving payments.
+
+Thirteen added tests exercise authentication, reassignment, verified findings and package data, incomplete evidence, tax and discount arithmetic, historical versions, channel restrictions, upload and template safety, document expiry, interrupted work, backup and restoration, populated 005 migration, format coverage, archive and stale reminder cancellation. The tampering test disables the immutable-edition trigger in its own disposable database only to verify independent checksum detection. Chromium covers quotation composition, editing, approving, downloading three formats and vault retrieval.
+
+Linux development run on AMD EPYC 9V74 with two CPU-equivalents and an 8 GiB cgroup limit. Startup after migration took 2391.14 ms. Backend RSS was 90.34 MiB. Median proposal creation was 13.090 ms, quotation creation 11.355 ms, PDF 18.205 ms, preview 4.776 ms, search 14.628 ms and creation through approval 36.465 ms. Twenty sequential drafts took 315.284 ms. Repeat on the founder's Windows computer before hardware acceptance.

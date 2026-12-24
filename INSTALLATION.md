@@ -16,3 +16,7 @@ For another data file, set $env:KH_DB = 'data/restored.db' before startup. Keep 
 ## 0.5.0 upgrade
 
 Stop the old process. Verify a backup using DATABASE.md before the first run. Existing owners leave Employee login blank. Create employees in Sales CRM → Team and require individual, private passwords. This installation is for local use only. Run the Windows verification steps in TESTING.md before operational use.
+
+## 0.6.0 upgrade
+
+Stop the server and verify a snapshot before running migration 006. The Document Studio needs no additional packages or online service. Check that your operating system encrypts the folder and restricts access to the database, backups and exports. See DATABASE.md for restore commands. A blank employee field signs in the existing owner. Test the editable documents only in a separate verification database.

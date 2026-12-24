@@ -252,7 +252,7 @@ class Contact(Input):
     label: Reason
     phone: str = Field(default="", max_length=30)
     email: str = Field(default="", max_length=200)
-    preference: Literal["Email", "Phone", "None"]
+    preference: Literal["Email", "Phone", "WhatsApp", "SMS", "In-person", "None"]
     source: Reason
     verified: date | None = None
     permission: Literal["Unknown", "Consent", "Denied", "Opt-out"]
@@ -287,7 +287,12 @@ def contact(d: Contact, session: Session):
             and d.verified
             and (
                 (d.preference == "Email" and email)
-                or (d.preference == "Phone" and phone)
+                or (
+                    d.preference in ("Phone", "WhatsApp", "SMS")
+                    and phone
+                    or d.preference == "In-person"
+                    and (email or phone)
+                )
             )
         ),
         "Consent requires dated verification, channel and reference",

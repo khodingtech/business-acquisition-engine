@@ -1,5 +1,5 @@
 [project]
 name="khoding"
-version="0.5.0"
+version="0.6.0"
 requires-python=">=3.12,<3.14"
 dependencies=["fastapi>=0.115,<1","uvicorn","sqlalchemy>=2,<2.1","alembic","apscheduler>=3.11,<4","httpx","beautifulsoup4","reportlab","pytest","playwright","argon2-cffi","pydantic>=2,<3","tzdata","ruff","psutil>=7,<9"]

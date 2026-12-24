@@ -1,4 +1,12 @@
-# Development status · 0.5.0
+# Development status · 0.6.0
+
+## Day 6 · Commercial documents and sales communication
+
+Development milestone. R0 budget. Deadline 1 January 2027. Tag v0.6.0 requires a successful Windows Verify run for this commit.
+
+- Migration 006 extends existing document numbers, CRM assignments and local jobs. Document Studio includes branded drafts, versioned quotations, commercial and communication templates, review requests, local exports and the playbook. No automated delivery or new paid service.
+- Linux checks passed locked dependency compatibility, production build, 82 Python tests including the prior 69, the isolated Chromium workflow and the Studio benchmark. One existing Starlette TestClient deprecation warning remains. Results and PowerShell steps are in TESTING.md.
+- GitHub and PyPI still flag the Pillow advisory. Production security acceptance and founder laptop verification remain open. No live candidates were registered or contacted. Identity sources and specific permitted URLs are outstanding. See docs/REAL_VALIDATION.md, SECURITY.md and LIMITATIONS.md.
 
 ## Day 5 · Sales CRM and client management
 

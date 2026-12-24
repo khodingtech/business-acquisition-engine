@@ -1,3 +1,4 @@
+import Studio from "./Studio";
 import Sales from "./Sales";
 import Leads from "./Leads";
 import Intelligence from "./Intelligence";
@@ -160,8 +161,14 @@ function App() {
               "Intelligence",
               "Lead intelligence",
               "Sales CRM",
+              "Document Studio",
             ].map((n, i) => {
-              if (info.me.id !== 1 && n !== "Sales CRM") return null;
+              if (
+                info.me.id !== 1 &&
+                n !== "Sales CRM" &&
+                (n !== "Document Studio" || info.me.reset)
+              )
+                return null;
               const Icon = [
                 LayoutDashboard,
                 Building2,
@@ -170,6 +177,7 @@ function App() {
                 ScanSearch,
                 Target,
                 Users,
+                Layers,
               ][i];
               return (
                 <button
@@ -206,6 +214,9 @@ function App() {
             <p>{info.agency} / Workspace</p>
             <h1>{page}</h1>
             {notice}
+            {page === "Document Studio" && (
+              <Studio api={api} token={token} me={info.me} />
+            )}
             {page === "Sales CRM" && (
               <Sales api={api} me={info.me} token={token} />
             )}
@@ -650,9 +661,7 @@ function Tools({ b, action }: any) {
   const [key, setKey] = useState(crypto.randomUUID());
   const draft =
     kind === "Outreach"
-      ? "Hello " +
-        b.name +
-        " team,\n\nCould we arrange a short conversation about your digital priorities?\n\nKind regards"
+      ? "Internal preparation only. Review source, lawful basis, consent and preferred channel in Document Studio."
       : kind === "Invoice"
         ? "Services supplied\n\nPayment terms"
         : "Executive summary\nProposed work for " +
@@ -706,6 +715,21 @@ function Tools({ b, action }: any) {
               key={x.id}
               onClick={() =>
                 run(async () => {
+                  if (x.kind === "Outreach") {
+                    const note = await api(
+                      "/api/preparation/" + x.detail.slice(1),
+                    );
+                    const a = document.createElement("a");
+                    a.href = URL.createObjectURL(
+                      new Blob(["INTERNAL PREPARATION ONLY\n", note], {
+                        type: "text/plain",
+                      }),
+                    );
+                    a.download = "preparation.txt";
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+                    return;
+                  }
                   const r = await fetch("/api/pdf/" + x.detail.slice(1), {
                     headers: { Authorization: token },
                   });
@@ -718,7 +742,8 @@ function Tools({ b, action }: any) {
                 })
               }
             >
-              Download {x.kind} {x.detail} PDF
+              Download {x.kind} {x.detail}{" "}
+              {x.kind === "Outreach" ? "internal notes" : "PDF"}
             </button>
           ))}
       </section>

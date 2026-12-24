@@ -694,7 +694,14 @@ export default function Sales({
                               {select(
                                 "preference",
                                 "Channel",
-                                ["Email", "Phone", "None"],
+                                [
+                                  "Email",
+                                  "Phone",
+                                  "WhatsApp",
+                                  "SMS",
+                                  "In-person",
+                                  "None",
+                                ],
                                 x,
                               )}
                               {input(

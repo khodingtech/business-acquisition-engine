@@ -277,6 +277,35 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         with page.expect_download() as report:
             click("Export sales CSV")
         assert "Invoiced" in report.value.path().read_text("utf-8-sig")
+        click("Document Studio")
+        click("New document")
+        fill("Business name", "Other")
+        click("Search records")
+        click("Other · #")
+        page.get_by_label("Document type", exact=True).select_option("Quotation")
+        click("Add line")
+        fill("Item", "Fixture monthly fee")
+        fill("Unit price", "125.55")
+        click("Generate draft")
+        expect(page.locator("article.paper").first).to_contain_text(
+            "Fixture monthly fee"
+        )
+        click("Edit content")
+        fill("Document content", "## Scope\nSynthetic scope")
+        click("Save new version")
+        expect(page.locator("article.paper").first).to_contain_text("Synthetic scope")
+        for state in ["PENDING_APPROVAL", "APPROVED"]:
+            page.get_by_text("Approval and delivery", exact=True).click()
+            page.get_by_label("Action", exact=True).select_option(state)
+            fill("Review comments or reference", "Synthetic decision")
+            click("Record document decision")
+            expect(page.locator("article.paper").first).to_contain_text(state)
+        for ext in ("PDF", "HTML", "TXT"):
+            with page.expect_download() as result:
+                click("Export " + ext)
+            assert result.value.path().stat().st_size > 100
+        click("Vault")
+        expect(page.get_by_text("Quotation · v2", exact=True)).to_be_visible()
         # The dashboard can render cached counts before its refresh finishes.
         with page.expect_response("**/api/breakdown") as refreshed:
             click("Overview")

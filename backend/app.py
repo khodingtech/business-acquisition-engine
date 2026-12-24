@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import OperationalError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from backend import sales
+from backend import sales, studio
 from automation.worker import lifespan
 from backend.discovery import router as discovery_router
 from backend.leads import router as leads_router
@@ -325,15 +325,41 @@ def document(id: RecordID, d: Document):
         return number
 
 
+@app.get("/api/preparation/{number}", dependencies=[Depends(auth)])
+def preparation(number: RecordID):
+    with engine.connect() as c:
+        d = rows(
+            c, "select bid,body from document where id=? and kind='Outreach'", number
+        )
+        require(
+            d
+            and not sales.blocked(c, d[0]["bid"])
+            and not draft_restricted(last(c, "lead_review", d[0]["bid"])),
+            "Internal notes unavailable",
+            403,
+        )
+        return d[0]["body"]
+
+
 @api.get("/pdf/{number}")
 def pdf(number: RecordID):
-    with engine.connect() as c:
+    with engine.begin() as c:
+        c.exec_driver_sql("begin immediate")
+        if rows(c, "select doc from studio where doc=?", number):
+            return studio.download(c, studio.permission(c, 1), number, "pdf")
         d = rows(
             c,
             "select d.*,b.name,o.agency from document d join business b on b.id=d.bid cross join owner o where d.id=?",
             number,
         )
         require(d, "Missing document", 404)
+        require(
+            d[0]["kind"] != "Outreach",
+            "Use Document Studio with a verified channel",
+            403,
+        )
+        if d[0]["kind"] != "Invoice":
+            d[0]["kind"] += " · Internal draft"
         return Response(render(d[0]), media_type="application/pdf")
 
 
@@ -450,4 +476,5 @@ def pay(number: RecordID, p: Payment):
 
 app.include_router(api)
 app.include_router(sales.router)
+app.include_router(studio.router)
 app.mount("/", StaticFiles(directory="frontend/dist", html=True, check_dir=False))

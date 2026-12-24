@@ -71,7 +71,11 @@ def tick():
                 j["id"],
             ):
                 return
-            if j["kind"] == "Task":
+            if j["kind"] in ("Prepare", "Expiry"):
+                from backend.studio import run_job as studio_job
+
+                studio_job(c, j)
+            elif j["kind"] == "Task":
                 from backend.sales import permitted, pause
 
                 work = rows(c, "select * from work where id=?", j["work_id"])

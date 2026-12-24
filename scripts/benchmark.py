@@ -140,6 +140,59 @@ def run(folder):
                         ).all(),
                         11,
                     )
+            if "--studio" in sys.argv:
+
+                def create_document(kind="Proposal", bid=1, **values):
+                    return (
+                        client.post(
+                            "/studio/create",
+                            json=dict(
+                                bid=bid,
+                                key=secrets.token_urlsafe(),
+                                kind=kind,
+                                **values,
+                            ),
+                        )
+                        .raise_for_status()
+                        .json()["doc"]
+                    )
+
+                results["proposal_ms"] = measure(create_document, 11)
+                results["quotation_ms"] = measure(
+                    lambda: create_document(
+                        "Quotation",
+                        items=[dict(label="Service", unit="150.50", quantity=2)],
+                    ),
+                    11,
+                )
+                n = create_document(body="Synthetic approval fixture")
+                for name, endpoint in [
+                    ("preview", f"read?doc={n}"),
+                    ("search", "vault?q=Synthetic"),
+                    ("pdf", "export?doc=1&fmt=pdf"),
+                ]:
+                    results[name + "_ms"] = measure(
+                        lambda: client.get("/studio/" + endpoint).raise_for_status(), 11
+                    )
+
+                def approve():
+                    doc = create_document(body="Synthetic approval fixture")
+                    for state in ["PENDING_APPROVAL", "APPROVED"]:
+                        client.post(
+                            "/studio/decision",
+                            json=dict(
+                                doc=doc,
+                                version=1,
+                                state=state,
+                                reviewer=1,
+                                comment="Synthetic",
+                            ),
+                        ).raise_for_status()
+
+                results["create_request_approve_ms"] = measure(approve, 11)
+                results["sequential_20_ms"] = measure(
+                    lambda: [create_document(bid=i) for i in range(1, 21)], 1
+                )
             process = psutil.Process(proc.pid)
             process.cpu_percent()
             results["overview_ms"] = measure(
@@ -189,7 +242,12 @@ def run(folder):
             )
         results["score_job_ms"] = measure(tick, 1)
         with engine.connect() as c:
-            if c.exec_driver_sql("select state from job").scalar() != "COMPLETED":
+            if (
+                c.exec_driver_sql(
+                    "select state from job where request='benchmark'"
+                ).scalar()
+                != "COMPLETED"
+            ):
                 raise RuntimeError("Job failed")
         print(json.dumps(results, indent=2))
     finally:

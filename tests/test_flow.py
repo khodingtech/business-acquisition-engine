@@ -287,7 +287,7 @@ def test_migrate_twice_and_filter(business_record):
     with engine.connect() as c:
         assert (
             c.exec_driver_sql("select version_num from alembic_version").scalar()
-            == "005"
+            == "006"
         )
         assert c.exec_driver_sql("pragma journal_mode").scalar() == "wal"
         assert c.exec_driver_sql("pragma foreign_keys").scalar() == 1
@@ -842,7 +842,7 @@ def test_intelligence_upgrade(tmp_path):
     db.close()
     subprocess.run([sys.executable, "-m", "backend.db"], env=env, check=True)
     db = sqlite3.connect(env["KH_DB"])
-    assert db.execute("select version_num from alembic_version").fetchone()[0] == "005"
+    assert db.execute("select version_num from alembic_version").fetchone()[0] == "006"
     assert (
         db.execute("select count(*) from activity where kind='Website'").fetchone()[0]
         == 1
@@ -1369,3 +1369,278 @@ def test_sales_grants(rep):
     assert "estimate" not in read_sales("board")["rows"][0]
     sales("move", 403, bid=1, stage="Qualified", previous="Discovered")
     assert client.get("/sales/tasks").status_code == 403
+
+
+def studio(path, expected=200, **d):
+    r = client.post("/studio/" + path, json=d)
+    assert r.status_code == expected, r.text
+    return r.json()
+
+
+def draft(kind="Proposal", **kw):
+    import uuid
+
+    return studio("create", **dict(dict(kind=kind, bid=1, key=uuid.uuid4().hex), **kw))[
+        "doc"
+    ]
+
+
+def preview(n, v=""):
+    r = client.get(f"/studio/read?doc={n}" + (f"&version={v}" if v else ""))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def decide_doc(n, state, expected=200, version=1):
+    studio(
+        "decision",
+        expected,
+        doc=n,
+        version=version,
+        state=state,
+        reviewer=1,
+        comment="Synthetic reference",
+    )
+
+
+def test_studio_auth():
+    from backend.studio import router
+
+    for route in router.routes:
+        assert (
+            client.request(next(iter(route.methods)), route.path, json={}).status_code
+            == 401
+        )
+
+
+def test_studio_proposal(qualified):
+    m = lead()["matches"][0]
+    post("leads/match/" + str(m["id"]), decision="Accepted", reason="fixture")
+    post(
+        "leads/package/1",
+        name="Starter",
+        selected=[m["service"]],
+        monthly=750,
+        once=0,
+        save=True,
+    )
+    p = preview(draft(package=1))
+    body = p["content"]["body"]
+    assert "Synthetic" in body and "Starter v1" in body and "750.00" in body
+    assert m["name"] in body and m["evidence"][0]["source"] in body
+    assert "profit" not in body.lower()
+    assert "Synthetic" in preview(draft("Presentation"))["content"]["body"]
+
+
+def test_studio_missing(business_record):
+    n = draft()
+    assert "To be confirmed" in preview(n)["content"]["body"]
+    decide_doc(n, "PENDING_APPROVAL")
+    decide_doc(n, "APPROVED", 409)
+    decide_doc(n, "REVISION")
+    assert preview(n)["state"] == "REVISION"
+
+
+def test_studio_calculation(business_record):
+    items = [
+        dict(
+            label="Service", unit="10.05", quantity=2, discount="0.10", kind="Monthly"
+        ),
+        dict(label="Setup", unit="5.50"),
+        dict(label="Ads", unit=999, kind="Advertising"),
+        dict(label="Pass", unit=1, kind="Third party"),
+        dict(label="Optional", unit=450, optional=True),
+    ]
+    p = preview(draft("Quotation", months=2, items=items))
+    assert (
+        p["totals"]["total"] == 104550
+        and p["totals"]["agency"] == 4550
+        and not p["totals"]["tax"]
+    )
+    studio("brand", 400, name="Fixture", vat=15)
+    studio("brand", name="Fixture", vat=15, tax_reference="Synthetic status")
+    t = preview(draft("Quotation", months=2, items=items))["totals"]
+    assert t["tax"] == 683 and t["total"] == 105233
+    studio(
+        "create",
+        400,
+        bid=1,
+        key="bad-discount",
+        kind="Quotation",
+        items=[dict(label="X", unit=1, discount=2)],
+    )
+
+
+def test_studio_versions(business_record):
+    n = draft(
+        "Quotation", body="Approved fixture", items=[dict(label="X", unit="99.50")]
+    )
+    for s in ["PENDING_APPROVAL", "APPROVED"]:
+        decide_doc(n, s)
+    before = preview(n)
+    studio("edit", doc=n, version=1, body="Changed", items=[dict(label="X", unit=11)])
+    assert preview(n)["state"] == "DRAFT"
+    assert (
+        preview(n, 1)["checksum"] == before["checksum"]
+        and preview(n, 1)["totals"]["total"] == 9950
+    )
+    decide_doc(n, "ISSUED", 409, 2)
+    for s in ["PENDING_APPROVAL", "APPROVED", "ISSUED", "ACCEPTED"]:
+        decide_doc(n, s, version=2)
+    assert preview(n)["state"] == "ACCEPTED"
+    studio("edit", 409, doc=n, version=2, body="Invalid")
+    assert not client.get("/api/ledger").json()
+
+
+def test_studio_access(rep):
+    n = draft(body="Test")
+    decide_doc(n, "PENDING_APPROVAL")
+    decide_doc(n, "APPROVED", 403)
+    studio("brand", 403, name="Fixture")
+    studio("create", 404, key="unassigned", kind="Proposal", bid=2)
+    staff = client.headers["Authorization"]
+    client.headers["Authorization"] = rep
+    decide_doc(n, "APPROVED")
+    sales("assign", bid=1, rep=1, priority="Normal")
+    assert (
+        client.get(
+            f"/studio/export?doc={n}&fmt=pdf", headers={"Authorization": staff}
+        ).status_code
+        == 404
+    )
+
+
+def test_studio_channel(business_record):
+    from datetime import date
+
+    d = dict(
+        bid=1,
+        label="Fixture",
+        phone="0820000000",
+        source="Fixture",
+        preference="Phone",
+        permission="Consent",
+        verified=str(date.today()),
+        proof="Fixture",
+    )
+    cid = sales("contact", **d)
+    opts = dict(contact=cid, basis="Synthetic consent", reviewed=True)
+    studio("create", 403, bid=1, kind="WhatsApp", key="unauthorised", **opts)
+    n = draft("Telephone", **opts)
+    assert "Not interested" in preview(n)["content"]["body"]
+    decide_doc(n, "PENDING_APPROVAL")
+    sales("contact", **dict(d, id=cid, permission="Opt-out"))
+    decide_doc(n, "APPROVED", 403)
+    assert client.get(f"/studio/export?doc={n}&fmt=txt").status_code == 403
+    assert client.get(f"/api/pdf/{n}").status_code == 403
+
+
+def test_studio_exports(business_record, monkeypatch):
+    from PIL import Image
+    import struct, base64
+
+    monkeypatch.setattr(Image, "open", lambda *a, **kw: pytest.fail("Unexpected read"))
+    for data in ["../logo", "https://example.org", "PHN2Zz4="]:
+        studio("brand", 400, name="Test", logo=data)
+    raw = b"BM" + struct.pack("<IIIIiiHHI", 58, 0, 54, 40, 1, 1, 1, 24, 0) + bytes(24)
+    studio("brand", name="Test", logo=base64.b64encode(raw).decode())
+    n = draft(body='<img src="file:///secret"><script>alert(1)</script>{{unsafe}}')
+    for fmt in ["pdf", "html", "txt"]:
+        r = client.get(f"/studio/export?doc={n}&fmt={fmt}")
+        assert r.status_code == 200
+        if fmt == "pdf":
+            assert r.content.startswith(b"%PDF")
+        if fmt == "html":
+            assert (
+                "&lt;script&gt;" in r.text
+                and "<img" not in r.text
+                and "{{unsafe}}" in r.text
+            )
+    assert client.get(f"/studio/export?doc={n}&fmt=../").status_code == 422
+    with engine.begin() as c:
+        c.exec_driver_sql(
+            "drop trigger freeze_edition"
+        )  # Simulate tampering in the isolated test file.
+        c.exec_driver_sql("update edition set checksum='wrong'")
+    assert client.get(f"/studio/read?doc={n}").status_code == 409
+
+
+def test_studio_expiry(business_record):
+    n = draft()
+    with engine.begin() as c:
+        c.exec_driver_sql("update studio set expiry='2001-01-01'")
+    assert preview(n)["state"] == "EXPIRED"
+    decide_doc(n, "PENDING_APPROVAL", 409)
+
+
+def test_studio_recovery(business_record, tmp_path):
+    from automation.worker import recover, tick
+    import sqlite3
+    from scripts.snapshot import copy
+
+    d = dict(key="recover-studio", bid=1, kind="Proposal", due="2020-01-01T09:00")
+    assert studio("create", **d) == studio("create", **d)
+    with engine.begin() as c:
+        c.exec_driver_sql("update job set state='RUNNING'")
+    engine.dispose()
+    recover()
+    tick()
+    recover()
+    tick()
+    assert len(client.get("/studio/vault").json()) == 1
+    copy(os.environ["KH_DB"], tmp_path / "backup")
+    copy(tmp_path / "backup", tmp_path / "restore")
+    db = sqlite3.connect(tmp_path / "restore")
+    assert (
+        db.execute("select checksum from edition").fetchone()[0]
+        == preview(1)["checksum"]
+    )
+    db.close()
+
+
+def test_studio_upgrade(tmp_path):
+    import subprocess, sqlite3, sys
+
+    env = {**os.environ, "KH_DB": str(tmp_path / "previous.db")}
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "005"], env=env, check=True
+    )
+    db = sqlite3.connect(env["KH_DB"])
+    db.execute("insert into business(name,identity) values('Synthetic','fixture')")
+    db.execute(
+        "insert into document(bid,kind,body,cents) values(1,'Quotation','original',12345)"
+    )
+    db.commit()
+    db.close()
+    subprocess.run([sys.executable, "-m", "backend.db"], env=env, check=True)
+    db = sqlite3.connect(env["KH_DB"])
+    assert db.execute("select body,cents from document").fetchone() == (
+        "original",
+        12345,
+    )
+    assert db.execute("select count(*) from studio").fetchone() == (0,)
+    assert db.execute("pragma foreign_key_check").fetchall() == []
+    db.close()
+
+
+def test_studio_formats_and_archive(business_record):
+    from reports.studio import sections
+
+    for kind in sections:
+        n = draft(kind)
+        assert preview(n)["kind"] == kind
+        assert client.get(f"/studio/export?doc={n}&fmt=pdf").content.startswith(b"%PDF")
+    studio("archive", doc=n, archived=True, retain="2030-01-01")
+    assert client.get("/studio/vault?archived=true").json()[0]["doc"] == n
+    assert client.get(f"/studio/export?doc={n}&fmt=txt").status_code == 409
+    studio("archive", doc=n, archived=False)
+    assert preview(n)["state"] == "DRAFT"
+
+
+def test_studio_reminder_cancel(business_record):
+    n = draft(body="Synthetic review")
+    decide_doc(n, "PENDING_APPROVAL")
+    assert len(read_sales("tasks")) == 1
+    studio("edit", doc=n, version=1, body="Revised")
+    assert not read_sales("tasks")
+    assert read_sales("tasks?history=true")[0]["state"] == "CANCELLED"

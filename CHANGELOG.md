@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 · Commercial document development milestone
+
+- Added Document Studio, scoped business folders, editable proposals, quotations, presentation preview, agreement and scope drafts, communication templates and playbook tasks.
+- Added public branding, version integrity checks, assigned review, validity tracking, archive controls and PDF, HTML and text export.
+- Extended existing CRM channels, scheduler, backup coverage and isolated performance tests. Legacy outreach is internal preparation only. No new runtime dependencies.
+- Migration 006 preserves previous document numbers. Live candidate validation remains blocked as recorded in docs/REAL_VALIDATION.md.
+
 ## 0.5.0 · Sales CRM development milestone
 
 - Added local staff roles, assignment checks, employee credential management and session invalidation in backup copies.

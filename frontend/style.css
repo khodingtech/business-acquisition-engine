@@ -175,3 +175,49 @@ input[type="checkbox"] {
   background: var(--bg);
   z-index: 1;
 }
+.leads {
+  min-width: 0;
+}
+.leads h3 {
+  font-weight: 650;
+  margin: 16px 0 6px;
+}
+.leads label {
+  display: block;
+  margin: 6px 0;
+}
+.leads label:first-letter {
+  text-transform: uppercase;
+}
+.leadgrid,
+.leadrow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+  align-items: center;
+}
+.leadrow {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.leads .notice:not(:empty) {
+  position: sticky;
+  top: 0;
+  padding: 12px;
+  background: var(--panel);
+  z-index: 1;
+  border-left: 4px solid var(--accent);
+}
+@media print {
+  body:has(.printbrief)
+    :is(aside, header, nav, .notice, section:not(.printbrief)) {
+    display: none;
+  }
+  .shell:has(.printbrief) {
+    display: block;
+  }
+  .printbrief {
+    color: black;
+    background: white;
+  }
+}

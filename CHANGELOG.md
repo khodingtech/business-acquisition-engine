@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 · Lead intelligence development milestone
+
+- Added revision 004, versioned scoring, evidence expiry, qualification decisions, consent restrictions and a prioritised queue with saved segments.
+- Added a 12-category service catalogue, grouped verified recommendations, commercial decisions, versioned packages and decimal estimates. Financial receipts remain separate.
+- Added proposal feedback, daily reporting, segment and briefing CSV, print view, recurring lead refresh and recoverable briefing jobs.
+- Added isolated lead benchmarks, eleven backend cases and Chromium coverage. No new dependencies.
+
 ## 0.3.0 · Intelligence development milestone
 
 - Added bounded same-host website checks, optional offline mobile measurement, attributed observations, configurable descriptive scores and reviewable service suggestions.

@@ -262,12 +262,15 @@ def test_session_and_routes(signed_in):
     from backend.intelligence import router as intel
 
     routes += intel.routes
+    from backend.leads import router as leads_router
+
     assert len(routes) == 31
+    routes += leads_router.routes
     for route in routes:
         if isinstance(route, APIRoute):
             path = (
                 "" if route.path.startswith("/api/") else "/api"
-            ) + route.path.format(number=1, id=1, bid=1, aid=1, oid=1, fmt="csv")
+            ) + route.path.format(number=1, id=1, bid=1, aid=1, oid=1, mid=1, fmt="csv")
             assert (
                 client.request(next(iter(route.methods)), path, json={}).status_code
                 == 401
@@ -284,7 +287,7 @@ def test_migrate_twice_and_filter(business_record):
     with engine.connect() as c:
         assert (
             c.exec_driver_sql("select version_num from alembic_version").scalar()
-            == "003"
+            == "004"
         )
         assert c.exec_driver_sql("pragma journal_mode").scalar() == "wal"
         assert c.exec_driver_sql("pragma foreign_keys").scalar() == 1
@@ -839,10 +842,267 @@ def test_intelligence_upgrade(tmp_path):
     db.close()
     subprocess.run([sys.executable, "-m", "backend.db"], env=env, check=True)
     db = sqlite3.connect(env["KH_DB"])
-    assert db.execute("select version_num from alembic_version").fetchone()[0] == "003"
+    assert db.execute("select version_num from alembic_version").fetchone()[0] == "004"
     assert (
         db.execute("select count(*) from activity where kind='Website'").fetchone()[0]
         == 1
     )
     assert db.execute("select count(*) from audit").fetchone()[0] == 0
     db.close()
+
+
+def lead():
+    r = client.get("/api/leads/profile/1")
+    assert r.status_code == 200
+    return r.json()
+
+
+def test_lead_unknown_override_and_weights(business_record):
+    s = lead()["score"]
+    assert s["score"] is None and s["confidence"] == s["coverage"] == 0
+    for x in (-1, 101, True):
+        assert (
+            client.post(
+                "/api/leads/review/1", json=dict(override=x, reason="bounded")
+            ).status_code
+            == 422
+        )
+    assert (
+        client.post(
+            "/api/leads/review/1", json=dict(override=100, reason=" ")
+        ).status_code
+        == 422
+    )
+    for x in (0, 100):
+        post("leads/review/1", override=x, reason="bounded")
+        p = lead()
+        assert (
+            p["lead"]["state"] == "Insufficient evidence" and p["score"]["score"] == x
+        )
+    weights = dict(Digital=31, Suitability=25, Commercial=20, Contact=15, Geographic=10)
+    assert (
+        client.post(
+            "/api/leads/rules", json=dict(weights=weights, days=30, reason="test")
+        ).status_code
+        == 400
+    )
+    weights["Contact"] = 14
+    post("leads/rules", weights=weights, days=30, reason="review")
+    assert lead()["scores"][0]["version"] == 2
+
+
+@pytest.fixture
+def qualified(business_record, public_pages):
+    post("audit/1", permitted=True)
+    post("crm/1", stage="Researching", contact="Public fixture", note="")
+    post("score/1", fit=100, region=100, potential=100, reason="fixture")
+    review = dict(
+        verified=True,
+        capable=True,
+        published=True,
+        permission="Consent",
+        preference="Email",
+        permission_reference="test",
+        reason="synthetic",
+    )
+    post("leads/review/1", **review)
+    assert lead()["lead"]["state"] == "High-priority opportunity", lead()["lead"]
+    return review
+
+
+def test_lead_ready_segment_and_brief(qualified):
+    matches = lead()["matches"]
+    assert len(matches) == len({m["service"] for m in matches}) >= 2
+    m = next(m for m in matches if m["name"] == "SEO")
+    assert len(m["evidence"]) >= 2
+    path = "leads/match/" + str(m["id"])
+    for _ in range(2):
+        post(path, decision="Accepted", reason="evidence")
+    assert len([e for e in lead()["history"] if e["kind"] == "Recommendation"]) == 1
+    post(
+        "leads/package/1",
+        name="Starter",
+        selected=[m["service"]],
+        once="0",
+        monthly="750",
+        save=True,
+    )
+    engine.dispose()
+    assert lead()["lead"]["action"] == "Prepare proposal"
+    f = dict(
+        query="SYN",
+        state="Ready for proposal review",
+        service=m["service"],
+        confidence=75,
+        recency="Current",
+        value=9000,
+    )
+    q = post("leads/queue", filters=f, save="target")
+    assert q["total"] == q["ready"] == 1 and q["pipeline"] == 900000
+    assert post("leads/queue", filters=dict(f, value=9001))["total"] == 0
+    csv = client.post("/api/leads/queue", json=dict(export=True, filters=f)).text
+    assert "900000" in csv and "Public fixture" not in csv and "Synthetic" not in csv
+    report = client.get("/api/leads/brief").json()
+    assert (
+        report["groups"]["Newly qualified"]
+        == report["groups"]["Proposal review"]
+        == [1]
+        and report["pipeline"] == 900000
+    )
+    post(path, decision="Accepted", reason="change", monthly=900)
+    assert not lead()["lead"]["eligible_value"]
+    post(path, decision="Rejected", reason="scope")
+    assert post("leads/queue", filters=f)["total"] == 0
+
+
+def test_lead_expired(qualified):
+    with engine.begin() as c:
+        c.exec_driver_sql(
+            "update activity set created='2001-01-01' where kind='Website'"
+        )
+    p = lead()
+    assert p["lead"]["action"] == "Repeat outdated audit" and not p["matches"]
+    assert p["score"]["weights_and_values"]["Digital"][1] is None
+
+
+def test_lead_restrictions(qualified):
+    post("leads/review/1", **qualified, suppressed=True, override=100)
+    assert lead()["lead"]["action"] == "Review communication permissions"
+    assert (
+        client.post(
+            "/api/document/1", json=dict(kind="Outreach", body="test", amount=0)
+        ).status_code
+        >= 400
+    )
+    assert client.post("/api/leads/review/1", json=qualified).status_code == 400
+    post("leads/review/1", **dict(qualified, permission_reference="fresh"))
+    post("crm/1", stage="Qualified", contact="Changed", note="")
+    assert not lead()["lead"]["permitted"]
+
+
+def test_lead_costs_and_conflicts(business_record):
+    assert (
+        client.post(
+            "/api/leads/service",
+            json=dict(name="Conflict", category="Test", codes=["title"]),
+        ).status_code
+        == 400
+    )
+    sid = post(
+        "leads/service",
+        name="Fixture",
+        category="Test",
+        once="10.05",
+        monthly="100",
+        cost="3",
+        monthly_cost="10",
+        hours=1,
+        monthly_hours=2,
+    )
+    d = dict(
+        name="Custom",
+        selected=[sid],
+        discount=10,
+        months=15,
+        advertising=500,
+        third_party=99,
+    )
+    for bad in [
+        dict(optional=[sid]),
+        dict(selected=[sid, sid]),
+        dict(discount=101),
+        dict(once="1.111"),
+    ]:
+        assert (
+            client.post("/api/leads/package/1", json=dict(d, **bad)).status_code >= 400
+        )
+    for n in (1, 2):
+        a = post("leads/package/1", **d, save=True)
+        assert a["version"] == n
+        e = a["estimate"]
+        assert (
+            e["once"],
+            e["annual"],
+            e["contract"],
+            e["profit"],
+            e["margin"],
+            e["hours"],
+        ) == (905, 108905, 135905, 120605, "88.74", "31")
+    assert not lead()["lead"]["eligible_value"]
+
+
+@pytest.mark.parametrize("kind", ["Lead refresh", "Briefing"])
+def test_lead_recover(business_record, kind):
+    from automation.worker import tick, recover
+
+    d = dict(kind=kind, request="synthetic-request", daily=True, due="2020-01-01T08:00")
+    assert post("leads/schedule", **d) == post("leads/schedule", **d)
+    with engine.begin() as c:
+        c.exec_driver_sql("update job set state='RUNNING'")
+    recover()
+    tick()
+    recover()
+    tick()
+    assert sorted(j["state"] for j in client.get("/api/jobs").json()) == [
+        "COMPLETED",
+        "PENDING",
+    ]
+    assert len(client.get("/api/leads/brief").json()["archive"]) == int(
+        kind == "Briefing"
+    )
+
+
+def test_lead_outcome(qualified):
+    n = post("document/1", kind="Proposal", body="Fixture", amount=80)
+    d = dict(
+        proposal=n,
+        decision="Accepted",
+        reason="signed",
+        contract=80,
+        costs=30,
+        purchased=[1],
+    )
+    post("leads/outcome/1", **d)
+    assert lead()["lead"]["customer"]
+    assert client.post("/api/leads/outcome/1", json=d).status_code == 400
+    assert client.get("/api/leads/brief").json()["contracts"] == [
+        dict(amount="80", costs="30")
+    ]
+
+
+def test_lead_identity_and_denial(qualified):
+    post("leads/review/1", **dict(qualified, permission="Denied"))
+    assert client.get("/api/business/1").json()["outreach_restricted"]
+    assert client.post("/api/leads/review/1", json=qualified).status_code == 400
+    post("leads/review/1", **dict(qualified, permission_reference="fresh"))
+    post("import", text="name,url\nDifferent,https://example.org", save=True)
+    assert lead()["lead"]["duplicate"] and post("leads/queue")["priority"] == 0
+    with engine.begin() as c:
+        c.exec_driver_sql("update lead_review set created='2000-01-01'")
+    assert not lead()["review"]["verified"]
+    assert client.get("/api/leads/brief").json()["groups"][
+        "Expired reviews or assessments"
+    ] == [1]
+
+
+def test_lead_prerequisites(business_record):
+    sid = post("leads/service", name="Addon", category="Test", dependencies=[1])
+    assert (
+        client.post(
+            "/api/leads/service",
+            json=dict(id=1, name="Loop", category="Test", dependencies=[sid]),
+        ).status_code
+        == 400
+    )
+    d = dict(name="Custom", selected=[sid], once=0, monthly=0)
+    assert client.post("/api/leads/package/1", json=d).status_code == 400
+    e = post("leads/package/1", **dict(d, selected=[sid, 1]))["estimate"]
+    assert e["margin"] is e["cost"] is e["profit"] is None
+
+
+def test_lead_low_evidence(business_record):
+    post("crm/1", stage="Researching", contact="Synthetic", note="")
+    p = lead()["lead"]
+    assert p["confidence"] == 30 and p["score"] == 100 and p["coverage"] == 15
+    assert p["state"] == "Insufficient evidence"
+    assert not p["services"]

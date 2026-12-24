@@ -5,7 +5,8 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from backend.db import engine, log, rows
 from connectors.discovery import ingest
 from intelligence import execution
-from intelligence.score import calculate
+from intelligence.score import calculate, refresh
+from intelligence.briefing import run_job
 from intelligence.site import fetch
 
 
@@ -70,7 +71,9 @@ def tick():
                 j["id"],
             ):
                 return
-            if j["kind"] == "Discovery":
+            if j["kind"] in ("Lead refresh", "Briefing"):
+                run_job(c, j)
+            elif j["kind"] == "Discovery":
                 records = ingest(c, text, True, False, url, j["id"])
                 if all(r["result"] == "Invalid" for r in records):
                     raise ValueError
@@ -108,11 +111,18 @@ def tick():
             )
 
 
+def maintain_leads():
+    with engine.begin() as c:
+        c.exec_driver_sql("begin immediate")
+        refresh(c)
+
+
 @asynccontextmanager
 async def lifespan(app):
     recover()
     scheduler = BackgroundScheduler()
     scheduler.add_job(tick, "interval", seconds=5, max_instances=1)
+    scheduler.add_job(maintain_leads, "interval", seconds=60, max_instances=1)
     scheduler.start()
     try:
         yield

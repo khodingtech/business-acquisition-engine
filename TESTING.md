@@ -43,3 +43,17 @@ Both scripts use disposable databases. The second samples summed RSS of the Pyth
 Linux reference, AMD EPYC 9V74 virtual host, two CPU-equivalents and 8 GiB cgroup limit, 0.3.0. Static audit 2080.73 ms and 68.05 MiB peak tree RSS. Offline Chromium audit 6359.18 ms and 715.46 MiB peak tree RSS. Observed overflow 518 px including browser margins. Separate backend benchmark measured startup 1857.54 ms, migration 19.61 ms, 84.78 MiB RSS, 67.4% of one CPU during requests, median overview 2.84 ms, lookup 0.02 ms and score job 15.106 ms. These are single-run measurements. No founder laptop results are implied.
 
 The suite exercises pinning, robots, re-resolution, redirect rejection, limits, HTTP and browser failures, idempotency, cancellation, interrupted jobs, scores, recommendations, approvals, comparisons and exports. The final browser restart uses tests/fixture_app.py with a transport restricted to fixture.invalid and no remote access. The production launcher uses backend.app exclusively.
+
+## Day 4
+
+Run the installation and verification commands above, then run the lead benchmark in a fresh process.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m scripts.lead_benchmark
+~~~
+
+The benchmark creates a temporary, isolated database and loads 100 synthetic businesses without audits. On the Linux AMD EPYC 9V74 virtual host with two CPU-equivalents and an 8 GiB limit, initial scoring and queue retrieval took 51.438 ms. Eleven warm samples per operation gave medians of 3.577 ms for queue retrieval and 6.714 ms for briefing generation. Benchmark process RSS was 56.76 MiB. These are in-process database and rule measurements excluding HTTP, browser rendering and website traffic. Repeat on the founder's machine.
+
+Added isolated API and database checks for unknown and stale evidence, low coverage, boundaries, weight versions, reviewed restrictions, duplicate detection, service conflicts, dependencies, package costs and discounts, segment exports, proposal outcomes, briefing counts and restarted jobs. Chromium also verifies lead search, segment download, package preview and persistence, scoring and catalogue navigation and briefing export. The populated migration test exercises 002 through 003 to 004.
+
+The separate Day 4 application benchmark on this host measured 31.595 ms migration, 1753.77 ms startup, 5.427 ms median overview, 67.6% of one core during the request loop, 85.77 MiB backend RSS, 0.021 ms median lookup, 2065.331 ms mocked audit and 7.669 ms score job.

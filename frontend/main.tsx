@@ -1,3 +1,4 @@
+import Leads from "./Leads";
 import Intelligence from "./Intelligence";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,6 +12,7 @@ import {
   LogOut,
   Moon,
   ScanSearch,
+  Target,
 } from "lucide-react";
 import "./style.css";
 let token = "";
@@ -139,6 +141,7 @@ function App() {
               "Automations",
               "Finance",
               "Intelligence",
+              "Lead intelligence",
             ].map((n, i) => {
               const Icon = [
                 LayoutDashboard,
@@ -146,6 +149,7 @@ function App() {
                 CalendarClock,
                 Wallet,
                 ScanSearch,
+                Target,
               ][i];
               return (
                 <button
@@ -187,6 +191,7 @@ function App() {
             {page === "Intelligence" && (
               <Intelligence api={api} token={token} />
             )}
+            {page === "Lead intelligence" && <Leads api={api} token={token} />}
             {page === "Finance" && <Records finance />}
             {page === "Overview" && (
               <>
@@ -639,9 +644,11 @@ function Tools({ b, action }: any) {
         <label>
           Type
           <select value={kind} onChange={(e) => K(e.target.value)}>
-            {["Proposal", "Quotation", "Outreach", "Invoice"].map((v) => (
-              <option key={v}>{v}</option>
-            ))}
+            {["Proposal", "Quotation", "Outreach", "Invoice"]
+              .filter((v) => v !== "Outreach" || !b.outreach_restricted)
+              .map((v) => (
+                <option key={v}>{v}</option>
+              ))}
           </select>
         </label>
         <p>

@@ -19,6 +19,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from automation.worker import lifespan
 from backend.discovery import router as discovery_router
+from backend.leads import router as leads_router
+from intelligence.commercial import record, last, draft_restricted
 from backend.intelligence import router as intelligence_router
 from intelligence import execution
 from intelligence.inspect_site import inspect as fetch
@@ -162,6 +164,7 @@ def overview():
 
 api.include_router(discovery_router)
 api.include_router(intelligence_router)
+api.include_router(leads_router)
 
 
 def business(c, id):
@@ -175,6 +178,7 @@ def profile(id: RecordID):
     with engine.connect() as c:
         return dict(
             **business(c, id),
+            outreach_restricted=draft_restricted(last(c, "lead_review", id)),
             sources=rows(
                 c,
                 "select source,observed from attribution where bid=? order by id desc limit 100",
@@ -219,7 +223,9 @@ class Assessment(BaseModel):
 
 @api.post("/score/{id}")
 def score(id: RecordID, a: Assessment):
+    require(a.reason.strip(), "Assessment rationale required")
     with engine.begin() as c:
+        c.exec_driver_sql("begin immediate")
         b = business(c, id)
         log(c, id, "Assessment", a.model_dump_json())
         return calculate(c, b)
@@ -256,6 +262,7 @@ def update(id: RecordID, d: Update):
             log(c, id, "Note", d.note)
         if b["contact"] != d.contact:
             log(c, id, "Contact", "Contact updated")
+        if b["stage"] != d.stage or b["contact"] != d.contact:
             calculate(c, business(c, id))
 
 
@@ -274,12 +281,23 @@ def document(id: RecordID, d: Document):
         "Approve invoice and enter a positive total",
     )
     with engine.begin() as c:
-        business(c, id)
+        c.exec_driver_sql("begin immediate")
+        b = business(c, id)
+        if d.kind == "Outreach":
+            review = last(c, "lead_review", id)
+            require(
+                not draft_restricted(review),
+                "Outreach blocked by contact restrictions",
+                403,
+            )
         number = c.exec_driver_sql(
             "insert into document(bid,kind,body,cents) values(?,?,?,?)",
             (id, d.kind, d.body, int(d.amount * 100)),
         ).lastrowid
         log(c, id, d.kind, "#" + str(number))
+        if d.kind == "Proposal":
+            record(c, "Prepared", dict(proposal=number), id)
+            calculate(c, b)
         return number
 
 
@@ -334,7 +352,7 @@ def jobs():
     with engine.connect() as c:
         return rows(
             c,
-            "select j.*,coalesce(b.name,f.url) name from job j left join business b on b.id=j.bid left join feed f on f.id=j.feed_id order by j.updated desc,j.id desc limit 100",
+            "select j.*,coalesce(b.name,f.url,j.kind) name from job j left join business b on b.id=j.bid left join feed f on f.id=j.feed_id order by j.updated desc,j.id desc limit 100",
         )
 
 

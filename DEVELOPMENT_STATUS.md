@@ -1,4 +1,12 @@
-# Development status · 0.3.0
+# Development status · 0.4.0
+
+## Day 4 · Lead intelligence
+
+Development milestone. R0. Deadline 1 January 2027. The v0.4.0 tag requires a successful Windows Verify run on the same commit. Check GitHub Actions for the result.
+
+- Revision 004 extends the existing database, audit evidence, score history and local jobs. The new Lead intelligence workspace handles queue prioritisation, qualification, commercial review, service configuration, versioned package estimates, feedback, scheduled briefings and exports.
+- Local checks passed on Linux with Python 3.12. Locked dependencies, production TypeScript/Vite build, 59 pytest cases including the prior 48, and a Chromium workflow covering queue filtering, exports and package creation. See TESTING.md for timing and verification commands.
+- Manual contact verification and compliance review remain necessary. No external sends or live website checks. Production approval, the Pillow advisory and founder hardware measurements remain open. See SECURITY.md and LIMITATIONS.md.
 
 ## Day 3 · Business intelligence
 

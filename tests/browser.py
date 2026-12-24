@@ -230,6 +230,29 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
                 click("Download " + ext)
             assert artifact.value.path().stat().st_size > 100
         click("All audits")
+        click("Lead intelligence")
+        fill("Business search", "Other")
+        click("Apply filters")
+        with page.expect_download() as segment:
+            click("Export segment CSV")
+        assert "estimate_ZAR_cents" in segment.value.path().read_text("utf-8-sig")
+        click("Other")
+        expect(page.get_by_text("Service recommendations", exact=True)).to_be_visible()
+        click("Starter")
+        page.locator("summary").filter(has_text="selected ·").click()
+        page.locator('input[name="selected"]').first.check()
+        page.locator('input[name="once"]:visible').fill("0")
+        click("Preview estimate")
+        click("Save package version")
+        expect(page.get_by_text(re.compile("v1 · Starter"))).to_be_visible()
+        click("Catalogue")
+        expect(page.get_by_text("Service catalogue · ZAR")).to_be_visible()
+        click("Scoring")
+        expect(page.get_by_text("Scoring rules · v1")).to_be_visible()
+        click("Daily briefing")
+        with page.expect_download() as brief:
+            click("Export briefing CSV")
+        assert "New businesses" in brief.value.path().read_text("utf-8-sig")
         # The dashboard can render cached counts before its refresh finishes.
         with page.expect_response("**/api/breakdown") as refreshed:
             click("Overview")

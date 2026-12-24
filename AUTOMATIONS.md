@@ -23,3 +23,9 @@ Progress is a request-budget indicator, not a time prediction. Cancellation is c
 ## Lead refresh and briefing
 
 Daily briefing schedules either job once or every day at the selected Johannesburg time. The same local queue commits the result, completion and next occurrence together. Missed days coalesce to one catch-up run followed by the next future occurrence. Cancellation of the pending occurrence stops recurrence. A terminal failure requires rescheduling. No messages are generated or delivered. An additional minute-based maintenance pass checks dirty and ageing lead snapshots. Manual profile review recalculates immediately. Score writes never enqueue another score.
+
+## Sales tasks
+
+A due work item has a persistent Task job. Completion of that job marks an internal reminder. Only an explicit operator action completes the task. A repeat creates one successor on completion, skipping missed intervals. Dependency completion is required to start or finish dependent work. Rescheduling replaces pending reminders. Consent restrictions and closure block linked follow-ups. Review and resume manually after restoring eligibility. Tasks do not send messages.
+
+Use Daily briefing in Lead intelligence to schedule the existing Briefing job. Its owner-only archive also captures employee summaries and sales performance. Sales CRM → Briefing displays current scoped IDs including overdue items, stale open opportunities after 14 days without recorded CRM events, and renewals due within 30 days. Offer review tasks fall on the expiry date. Set proposal expiry tasks manually. Nothing runs while the server is offline. Restart requeues interrupted jobs and processes due work.

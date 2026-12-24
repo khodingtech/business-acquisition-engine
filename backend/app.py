@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import OperationalError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from backend import sales
 from automation.worker import lifespan
 from backend.discovery import router as discovery_router
 from backend.leads import router as leads_router
@@ -87,6 +88,7 @@ api = APIRouter(prefix="/api", dependencies=[Depends(auth)])
 
 
 class Credentials(BaseModel):
+    login: str = Field(default="", max_length=40)
     agency: str = Field(default="", max_length=100)
     password: str = Field(min_length=12, max_length=256)
 
@@ -118,6 +120,17 @@ def session(body: Credentials):
             429,
         )
         h = PasswordHasher()
+        employee = body.login.strip().lower() not in ("", "owner")
+        if employee:
+            user = rows(
+                c,
+                "select id,password from employee where id>1 and login=? and status='Active'",
+                body.login.strip(),
+            )
+            if not user:
+                failures.append(time.monotonic())
+                raise HTTPException(401, "Invalid credentials")
+            owner = user
         if not owner:
             require(body.agency.strip(), "Agency name required")
             c.exec_driver_sql(
@@ -132,6 +145,13 @@ def session(body: Credentials):
                 raise HTTPException(401, "Invalid credentials")
         failures.clear()
         token = "Bearer " + secrets.token_urlsafe(32)
+        if employee:
+            c.exec_driver_sql(
+                "update employee set token=?,expires=unixepoch()+28800 where id=?",
+                (digest(token), user[0]["id"]),
+            )
+            sales.audit(c, user[0], "Signed in")
+            return token
         c.exec_driver_sql(
             "update owner set token=?,expires=unixepoch()+28800", (digest(token),)
         )
@@ -178,7 +198,8 @@ def profile(id: RecordID):
     with engine.connect() as c:
         return dict(
             **business(c, id),
-            outreach_restricted=draft_restricted(last(c, "lead_review", id)),
+            outreach_restricted=sales.blocked(c, id)
+            or draft_restricted(last(c, "lead_review", id)),
             sources=rows(
                 c,
                 "select source,observed from attribution where bid=? order by id desc limit 100",
@@ -249,19 +270,22 @@ class Update(BaseModel):
 
 @api.post("/crm/{id}")
 def update(id: RecordID, d: Update):
-    require(d.stage in stages)
+
     with engine.begin() as c:
         c.exec_driver_sql("begin immediate")
-        b = business(c, id)
+        user = dict(id=1, rights=["all", "onboard"])
+        b = sales.business(c, user, id)
+        if b["stage"] != d.stage:
+            sales.move(c, user, b, d.stage, d.note.strip())
         c.exec_driver_sql(
             "update business set stage=?,contact=? where id=?", (d.stage, d.contact, id)
         )
-        if b["stage"] != d.stage:
-            log(c, id, "Stage", b["stage"] + " → " + d.stage)
         if d.note:
             log(c, id, "Note", d.note)
         if b["contact"] != d.contact:
             log(c, id, "Contact", "Contact updated")
+            if not sales.permitted(c, id):
+                sales.pause(c, id)
         if b["stage"] != d.stage or b["contact"] != d.contact:
             calculate(c, business(c, id))
 
@@ -286,7 +310,7 @@ def document(id: RecordID, d: Document):
         if d.kind == "Outreach":
             review = last(c, "lead_review", id)
             require(
-                not draft_restricted(review),
+                not sales.blocked(c, id) and not draft_restricted(review),
                 "Outreach blocked by contact restrictions",
                 403,
             )
@@ -326,7 +350,20 @@ def schedule(id: RecordID, t: Task):
     require(t.note.strip(), "Task note required")
     due = int(t.due.replace(tzinfo=ZoneInfo("Africa/Johannesburg")).timestamp())
     with engine.begin() as c:
+        c.exec_driver_sql("begin immediate")
         business(c, id)
+        if t.kind == "Reminder":
+            require(
+                not sales.blocked(c, id)
+                and not draft_restricted(last(c, "lead_review", id))
+                and not rows(
+                    c,
+                    "select bid from sales_opportunity join business on business.id=bid where bid=? and (paused or archived or stage in ('Closed won','Closed lost','Dormant','Disqualified','Active client'))",
+                    id,
+                ),
+                "Reminders paused",
+                409,
+            )
         inserted = c.exec_driver_sql(
             "insert into job(bid,kind,note,due,request) values(?,?,?,?,?) on conflict(request) do nothing",
             (id, t.kind, t.note, due, t.request),
@@ -412,4 +449,5 @@ def pay(number: RecordID, p: Payment):
 
 
 app.include_router(api)
+app.include_router(sales.router)
 app.mount("/", StaticFiles(directory="frontend/dist", html=True, check_dir=False))

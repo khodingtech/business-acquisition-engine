@@ -57,3 +57,26 @@ The benchmark creates a temporary, isolated database and loads 100 synthetic bus
 Added isolated API and database checks for unknown and stale evidence, low coverage, boundaries, weight versions, reviewed restrictions, duplicate detection, service conflicts, dependencies, package costs and discounts, segment exports, proposal outcomes, briefing counts and restarted jobs. Chromium also verifies lead search, segment download, package preview and persistence, scoring and catalogue navigation and briefing export. The populated migration test exercises 002 through 003 to 004.
 
 The separate Day 4 application benchmark on this host measured 31.595 ms migration, 1753.77 ms startup, 5.427 ms median overview, 67.6% of one core during the request loop, 85.77 MiB backend RSS, 0.021 ms median lookup, 2065.331 ms mocked audit and 7.669 ms score job.
+
+## Day 5 · Sales verification
+
+After installing and running the suite above, benchmark the CRM from the repository root.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m scripts.benchmark --sales
+~~~
+
+The isolated run uses 1,000 synthetic businesses and 1,000 synthetic tasks. Credentials are ephemeral. Eleven sequential requests per CRM endpoint give median latency. Timeline timing is a separate direct SQL read. An employee signs in, replaces a temporary password and requests the current permission set. No live website is needed. The local benchmark ran on Linux, AMD EPYC 9V74, two CPU-equivalents and an 8 GiB cgroup limit. It can vary with concurrent test workloads.
+
+| Measurement | Development host |
+|---|---:|
+| Startup after migration | 2482.42 ms |
+| Backend RSS | 90.62 MiB |
+| Pipeline page | 30.837 ms |
+| Profile | 10.655 ms |
+| Tasks page | 19.805 ms |
+| Timeline SQL | 0.016 ms |
+| Sales analytics | 31.699 ms |
+| Employee permission API | 6.182 ms |
+
+Additional regressions exercise endpoint authentication, grant changes and revocation, employee record scope, password replacement, snapshot restoration, 004 upgrades, historical data integrity, closure and reopening, suppression, dependencies, interrupted tasks, recurrence, activities, offer approval, onboarding replay, renewal and receipt separation. Browser coverage adds CRM filtering, task entry, creating an employee, report download, expired owner authentication, password change and the employee's scoped board.

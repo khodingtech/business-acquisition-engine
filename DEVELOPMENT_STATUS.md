@@ -1,4 +1,12 @@
-# Development status · 0.4.0
+# Development status · 0.5.0
+
+## Day 5 · Sales CRM and client management
+
+Development only. Budget R0. Release deadline 1 January 2027. Tag v0.5.0 requires a successful Windows Verify run for the same commit.
+
+- Added revision 005 and Sales CRM. The original workspaces remain owner-only. Employees use local role and assignment checks. One current opportunity per business supports stage changes, linked activity, consent, tasks, negotiation decisions, onboarding and client status. Payment and contract totals remain separate.
+- Linux verification passed locked sync, package compatibility, production TypeScript/Vite build, all 69 pytest cases including 59 earlier tests, isolated Chromium and the 1,000-record benchmark. One Starlette TestClient deprecation warning remains. See TESTING.md for actual timings and commands.
+- Founder hardware, live authorised website checks, independent security review and production acceptance remain open. The Pillow advisory is unresolved. See SECURITY.md and LIMITATIONS.md for role boundaries, legacy records, manual consent review and deferred calendar, retention and commercial features.
 
 ## Day 4 · Lead intelligence
 

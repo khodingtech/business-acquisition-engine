@@ -287,7 +287,7 @@ def test_migrate_twice_and_filter(business_record):
     with engine.connect() as c:
         assert (
             c.exec_driver_sql("select version_num from alembic_version").scalar()
-            == "004"
+            == "005"
         )
         assert c.exec_driver_sql("pragma journal_mode").scalar() == "wal"
         assert c.exec_driver_sql("pragma foreign_keys").scalar() == 1
@@ -842,7 +842,7 @@ def test_intelligence_upgrade(tmp_path):
     db.close()
     subprocess.run([sys.executable, "-m", "backend.db"], env=env, check=True)
     db = sqlite3.connect(env["KH_DB"])
-    assert db.execute("select version_num from alembic_version").fetchone()[0] == "004"
+    assert db.execute("select version_num from alembic_version").fetchone()[0] == "005"
     assert (
         db.execute("select count(*) from activity where kind='Website'").fetchone()[0]
         == 1
@@ -1106,3 +1106,266 @@ def test_lead_low_evidence(business_record):
     assert p["confidence"] == 30 and p["score"] == 100 and p["coverage"] == 15
     assert p["state"] == "Insufficient evidence"
     assert not p["services"]
+
+
+def sales(path, expected=200, **v):
+    r = client.post("/sales/" + path, json=v)
+    assert r.status_code == expected, r.text
+    return r.json()
+
+
+def read_sales(path):
+    r = client.get("/sales/" + path)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.fixture
+def rep(business_record):
+    owner = client.headers["Authorization"]
+    eid = sales(
+        "team", login="synthetic.rep", role="Sales", password="temporary-local-only"
+    )
+    sales("assign", bid=1, rep=eid, priority="High", estimate="9.99")
+    post("import", text="name\nSecond synthetic", save=True)
+
+    def login(p):
+        client.headers["Authorization"] = client.post(
+            "/session", json=dict(login="synthetic.rep", password=p)
+        ).json()
+
+    login("temporary-local-only")
+    assert client.get("/sales/board").status_code == 403
+    sales("password", current="temporary-local-only", password="changed-local-only")
+    assert client.get("/sales/me").status_code == 401
+    login("changed-local-only")
+    return owner
+
+
+def test_sales_staff(rep):
+    assert read_sales("board")["total"] == 1
+    assert read_sales("profile?bid=1")["business"]["name"] == "Synthetic"
+    for path in [
+        "/sales/profile?bid=2",
+        "/sales/team",
+        "/sales/analytics",
+        "/api/business/1",
+        "/api/jobs",
+        "/api/leads/config",
+    ]:
+        assert client.get(path).status_code in (401, 403, 404)
+    sales("permissions", 403, role="Sales", permissions=["all"])
+    sales("assign", 403, bid=1, rep=1, priority="Normal")
+    sales("decision", 403, bid=1, id=1, status="Approved", reference="test")
+    sales("move", 404, bid=2, stage="Qualified", previous="Discovered")
+    sales("move", bid=1, stage="Qualified", previous="Discovered")
+    t = client.headers["Authorization"]
+    client.headers["Authorization"] = rep
+    sales("team", 403, id=1, login="owner", role="Sales")
+    sales("team", id=2, login="synthetic.rep", role="Sales", status="Suspended")
+    assert client.get("/sales/board", headers={"Authorization": t}).status_code == 401
+
+
+def test_sales_backup(rep, tmp_path):
+    from scripts.snapshot import copy
+    import sqlite3
+
+    copy(os.environ["KH_DB"], tmp_path / "copy")
+    copy(tmp_path / "copy", tmp_path / "restore")
+    db = sqlite3.connect(tmp_path / "restore")
+    assert db.execute("select count(token) from employee").fetchone()[0] == 0
+    assert (
+        db.execute("select rep from sales_opportunity where bid=1").fetchone()[0] == 2
+    )
+    db.close()
+
+
+def test_sales_no_session():
+    from backend.sales import router
+
+    for route in router.routes:
+        assert (
+            client.request(next(iter(route.methods)), route.path, json={}).status_code
+            == 401
+        )
+
+
+def test_sales_reopen(business_record):
+    sales("move", 409, bid=1, previous="Discovered", stage="Closed won")
+    assert (
+        client.post(
+            "/api/crm/1", json=dict(stage="Closed won", note="text", contact="")
+        ).status_code
+        == 409
+    )
+    sales("move", 400, bid=1, previous="Discovered", stage="Closed lost")
+    sales("move", bid=1, previous="Discovered", stage="Closed lost", reason="test")
+    sales("move", 409, bid=1, previous="Closed lost", stage="Qualified")
+    sales(
+        "move", bid=1, previous="Closed lost", stage="Researching", reason="new request"
+    )
+    sales("stage", name="Trial")
+    sales("move", bid=1, previous="Researching", stage="Trial")
+    assert read_sales("board?stage=Trial")["total"] == 1
+
+
+def test_sales_suppression(business_record):
+    d = dict(
+        bid=1,
+        phone="0820000000",
+        label="Fixture",
+        preference="Phone",
+        source="Synthetic",
+        permission="Unknown",
+    )
+    task = dict(
+        bid=1, kind="Follow-up", title="Review", employee=1, due="2020-01-01T08:00"
+    )
+    cid = sales("contact", **d)
+    sales("contact", 409, **dict(d, phone="+27820000000"))
+    sales("task", 409, **task)
+    sales(
+        "contact",
+        **dict(d, id=cid, permission="Consent", verified="2020-01-01", proof="test"),
+    )
+    sales("task", **task)
+    sales("contact", **dict(d, id=cid, permission="Opt-out"))
+    assert read_sales("tasks")[0]["state"] == "BLOCKED"
+    sales("erase", id=cid, bid=1)
+    assert read_sales("profile?bid=1")["restricted"]
+    sales("task", 409, **task)
+    assert (
+        client.post(
+            "/api/document/1", json=dict(kind="Outreach", body="test")
+        ).status_code
+        == 403
+    )
+
+
+def test_sales_tasks(business_record):
+    from automation.worker import tick, recover
+
+    d = dict(bid=1, title="Fixture", employee=1, due="2020-01-01T08:00")
+    wid = sales("task", **d, interval=3)
+    dep = sales("task", **d, dependency=wid)
+    sales("progress", 409, id=dep, state="COMPLETED")
+    with engine.begin() as c:
+        c.exec_driver_sql("update job set state='RUNNING'")
+    engine.dispose()
+    recover()
+    tick()
+    tick()
+    assert sum(t["notified"] for t in read_sales("tasks")) == 2
+    for _ in range(2):
+        sales("progress", id=wid, state="COMPLETED")
+    sales("progress", id=dep, state="COMPLETED")
+    assert len(read_sales("tasks")) == 1
+    assert len(read_sales("tasks?history=true")) == 2
+    assert len(client.get("/api/jobs").json()) == 3
+
+
+def test_sales_activity(business_record):
+    sales(
+        "activity",
+        bid=1,
+        kind="Meeting",
+        notes="Synthetic",
+        occurred="2020-01-01T08:00",
+    )
+    assert any(e["kind"] == "Activity" for e in read_sales("profile?bid=1")["timeline"])
+    sales(
+        "activity",
+        400,
+        bid=1,
+        kind="Meeting",
+        notes="Synthetic",
+        occurred="2099-01-01T08:00",
+    )
+
+
+def test_sales_conversion(business_record):
+    sales("assign", bid=1, rep=1, priority="High", estimate="100.11")
+    assert read_sales("analytics")["Estimated pipeline (cents)"] == 10011
+    oid = sales(
+        "offer",
+        bid=1,
+        kind="Initial",
+        amount="100.11",
+        discount="0.12",
+        months=12,
+        scope="Synthetic",
+        terms="fixture",
+        expiry="2099-01-01",
+    )
+    ref = dict(bid=1, id=oid, reference="fixture")
+    sales("decision", 409, **ref, status="Accepted")
+    for status in ("Approved", "Accepted"):
+        sales("decision", **ref, status=status)
+    sales("move", bid=1, stage="Closed won", previous="Discovered", offer=oid)
+    d = dict(
+        bid=1,
+        id=oid,
+        approved=True,
+        manager=1,
+        start="2020-01-01",
+        renewal="2021-01-01",
+        handover="Synthetic",
+    )
+    for _ in range(2):
+        assert sales("onboard", **d) == 1
+    sales("client", 409, bid=1, status="ACTIVE", reason="test")
+    checklist = [t for t in read_sales("tasks") if t["kind"] == "Onboarding"]
+    assert (
+        len(checklist) == 9 and len(read_sales("brief")["Renewals within 30 days"]) == 1
+    )
+    for t in checklist:
+        sales("progress", id=t["id"], state="COMPLETED")
+    sales("client", bid=1, status="ACTIVE", reason="test")
+    engine.dispose()
+    a = read_sales("analytics")
+    assert a["Won"] == a["Active clients"] == 1 and a["Open"] == 0
+    assert (
+        a["Accepted offers (cents)"] == 9999
+        and a["Received (cents)"] == a["Invoiced (cents)"] == 0
+    )
+    assert "Synthetic" not in client.get("/sales/analytics?export=true").text
+
+
+def test_sales_migrate_release(tmp_path):
+    import subprocess, sys, sqlite3
+
+    env = {**os.environ, "KH_DB": str(tmp_path / "old.db")}
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "004"], env=env, check=True
+    )
+    db = sqlite3.connect(env["KH_DB"])
+    db.execute(
+        "insert into business(name,identity,stage) values('Synthetic','fixture','Qualified')"
+    )
+    db.execute("insert into activity(bid,kind,detail) values(1,'Note','fixture')")
+    db.commit()
+    db.close()
+    subprocess.run([sys.executable, "-m", "backend.db"], env=env, check=True)
+    db = sqlite3.connect(env["KH_DB"])
+    assert db.execute(
+        "select stage,rep from business join sales_opportunity on bid=business.id"
+    ).fetchall() == [("Qualified", 1)]
+    assert db.execute("select detail from activity").fetchone()[0] == "fixture"
+    assert db.execute("pragma integrity_check").fetchone() == ("ok",)
+    assert db.execute("pragma foreign_key_check").fetchall() == []
+    db.close()
+
+
+def test_sales_grants(rep):
+    staff = client.headers["Authorization"]
+    client.headers["Authorization"] = rep
+    sales("permissions", role="Sales", permissions=[])
+    assert (
+        client.get("/sales/board", headers={"Authorization": staff}).status_code == 401
+    )
+    client.headers["Authorization"] = client.post(
+        "/session", json=dict(login="synthetic.rep", password="changed-local-only")
+    ).json()
+    assert "estimate" not in read_sales("board")["rows"][0]
+    sales("move", 403, bid=1, stage="Qualified", previous="Discovered")
+    assert client.get("/sales/tasks").status_code == 403

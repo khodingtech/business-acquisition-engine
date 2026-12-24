@@ -131,6 +131,10 @@ def review(bid: Key, d: Review):
             "insert or replace into lead_review(bid,data) values(?,?)",
             (bid, d.model_dump_json()),
         )
+        if d.suppressed or d.permission != "Consent" or d.preference == "None":
+            from backend.sales import pause
+
+            pause(c, bid)
         record(c, "Review", d.model_dump(), bid)
         return calculate(c, b)
 

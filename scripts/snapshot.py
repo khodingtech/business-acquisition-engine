@@ -14,6 +14,10 @@ def copy(source, destination):
             src.backup(db)
             with db:
                 db.execute("update owner set token=null")
+                if db.execute(
+                    "select 1 from sqlite_master where type='table' and name='employee'"
+                ).fetchone():
+                    db.execute("update employee set token=null")
             if (
                 db.execute("pragma integrity_check").fetchall() != [("ok",)]
                 or db.execute("pragma foreign_key_check").fetchall()

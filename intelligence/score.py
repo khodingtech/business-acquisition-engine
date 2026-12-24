@@ -33,6 +33,8 @@ def calculate(c, b, items=None, config=None):
     web, when = latest("Website")
     manual, assessed = latest("Assessment")
     review = last(c, "lead_review", bid)
+    if c.exec_driver_sql("select bid from suppression where bid=?", (bid,)).scalar():
+        review = {**review, "suppressed": True}
     checked = c.exec_driver_sql(
         "select created from lead_review where bid=?", (bid,)
     ).scalar()

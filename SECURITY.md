@@ -2,7 +2,7 @@
 
 Use one trusted OS account and one loopback process. The first caller can register the owner. Argon2 hashes the password. Only a digest of the random bearer token persists. Login replaces existing access and sessions expire after eight hours. Six failed attempts within one minute throttle further login attempts in this process. Same-origin requests only. SQL values use bound parameters.
 
-Never expose the port. Database files, exported PDFs and backups are plaintext. Use Windows folder permissions and disk encryption. No password recovery, staff roles, remote access or independent penetration review. Keep secrets out of notes, website paths, uploads and issue reports. Report security problems privately to the owner.
+Never expose the port. Database files, exported PDFs and backups are plaintext. Use Windows folder permissions and disk encryption. No owner password recovery, remote access or independent penetration review. Keep secrets out of notes, website paths, uploads and issue reports. Report security problems privately to the owner.
 
 ## 0.1.1 dependency review
 
@@ -33,3 +33,22 @@ Optional mobile rendering uses one disposable subprocess and sandboxed browser, 
 ## Day 4 development review
 
 The same authenticated local owner controls configuration, reviews, commercial exports and pricing. The API records rule changes, catalogue versions, decisions, exports and signed outcomes locally. Do not use shared accounts. The commercial workspace creates no new external connections or image processing paths. The dependency audit still flags CVE-2026-137940 through ReportLab and Pillow 13.0.0. No fix identified in the checked compatible releases. No suppression, downgrade or new dependency. Production security approval remains outstanding.
+
+## Day 5 · Employee security boundary
+
+Run one local instance under a trusted OS account. Anyone with filesystem access to the database or backups can bypass application permissions. Remote multi-user access needs a separate design for hosting, authentication, transport security, operations and privacy. Never expose this server or share a tunnel.
+
+Owner ID 1 remains separate from editable employees. Only the owner manages staff, role permissions, custom stages, erasure and suppression release. Employee sessions cannot call the legacy owner-only API. The sales router authenticates and checks permissions inside its database transaction. Employee passwords use Argon2. Activation and owner-assisted reset require a private temporary password and first-login replacement. Changing account settings or grants revokes affected sessions. There is one active token per account. Password changes and logout revoke it. Snapshot copies remove session tokens. No external invitations or automated recovery emails.
+
+| Role | Default scope and capabilities |
+|---|---|
+| Owner | All workspaces and security settings |
+| Administrator | All CRM records, assignments, tasks, approvals, onboarding, reporting |
+| Sales | Assigned records, selling, contacts, activities, offers and tasks |
+| Researcher | Assigned research, contacts and tasks |
+| Finance | All CRM records, prices, approval, financial data and sales reports |
+| Observer | Assigned read-only summaries |
+
+The all grant expands business visibility. Assigned opportunities and managed clients are otherwise scoped to the employee. Task assignment grants access to the assigned work item independently of business access. Use non-sensitive task titles. The assign grant enables delegation. Reports require all, finance and reports. Prices exposes commercial terms. Approve permits decisions. Onboard permits conversion with sell and permits client administration. Only grant compatible combinations. The owner is responsible for role design and independent review of documentary evidence. The application cannot verify the authenticity of an acceptance reference.
+
+Day 5 pip-audit flagged Pillow 13.0.0 CVE-2026-137940. Targeted uv dry run found no lockfile change. npm audit found zero known issues. Production security acceptance remains open.

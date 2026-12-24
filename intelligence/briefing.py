@@ -115,9 +115,18 @@ def run_job(c, j):
     if j["kind"] == "Lead refresh":
         refresh(c, True)
     if j["kind"] == "Briefing":
+        from backend.sales import briefing as team_brief, metrics
+
+        snapshot = briefing(c)
+        snapshot["team"] = team_brief(c, 0)
+        snapshot["employees"] = {
+            e["id"]: team_brief(c, e["id"])
+            for e in rows(c, "select id from employee where status='Active'")
+        }
+        snapshot["performance"] = metrics(c, "2000-01-01", snapshot["day"])
         c.exec_driver_sql(
             "insert or ignore into briefing(job,data) values(?,?)",
-            (j["id"], json.dumps(briefing(c))),
+            (j["id"], json.dumps(snapshot)),
         )
     if j["repeat_daily"]:
         now = c.exec_driver_sql("select unixepoch()").scalar()

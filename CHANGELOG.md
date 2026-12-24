@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 · Sales CRM development milestone
+
+- Added local staff roles, assignment checks, employee credential management and session invalidation in backup copies.
+- Added migration 005, a shared pipeline, contact review, activity history, task reminders, offer acceptance and client onboarding.
+- Extended local briefings, sales reports and Chromium coverage. Added the 1,000-record benchmark and ten regression cases.
+- Preserved the owner account, earlier migrations and technical opportunity records. No new dependencies.
+
 ## 0.4.0 · Lead intelligence development milestone
 
 - Added revision 004, versioned scoring, evidence expiry, qualification decisions, consent restrictions and a prioritised queue with saved segments.

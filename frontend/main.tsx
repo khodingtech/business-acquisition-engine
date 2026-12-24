@@ -1,3 +1,4 @@
+import Sales from "./Sales";
 import Leads from "./Leads";
 import Intelligence from "./Intelligence";
 import React, { useState, useEffect } from "react";
@@ -93,11 +94,19 @@ function App() {
     M("");
     try {
       await fn();
-      if (token)
+      if (token) {
+        const me = info?.me ?? (await api("/sales/me"));
+        if (me.id !== 1) {
+          I({ me, agency: me.login });
+          P("Sales CRM");
+          return;
+        }
         I({
+          me,
           ...(await api("/api/overview")),
           breakdown: await api("/api/breakdown"),
         });
+      }
     } catch (e) {
       M(String(e));
     } finally {
@@ -123,7 +132,15 @@ function App() {
                 S(false);
               }}
             >
-              {setup && field("agency", "Organisation")}
+              {setup
+                ? field("agency", "Organisation")
+                : field(
+                    "login",
+                    "Employee login (blank for owner)",
+                    "text",
+                    "",
+                    false,
+                  )}
               {field("password", "Password (12+ characters)", "password")}
             </Form>
           )}
@@ -142,7 +159,9 @@ function App() {
               "Finance",
               "Intelligence",
               "Lead intelligence",
+              "Sales CRM",
             ].map((n, i) => {
+              if (info.me.id !== 1 && n !== "Sales CRM") return null;
               const Icon = [
                 LayoutDashboard,
                 Building2,
@@ -150,6 +169,7 @@ function App() {
                 Wallet,
                 ScanSearch,
                 Target,
+                Users,
               ][i];
               return (
                 <button
@@ -172,7 +192,7 @@ function App() {
             <button
               onClick={() =>
                 run(async () => {
-                  await api("/api/logout", {});
+                  await api("/sales/logout", {});
                   token = "";
                   location.reload();
                 })
@@ -186,6 +206,9 @@ function App() {
             <p>{info.agency} / Workspace</p>
             <h1>{page}</h1>
             {notice}
+            {page === "Sales CRM" && (
+              <Sales api={api} me={info.me} token={token} />
+            )}
             {page === "Businesses" && <Directory />}
             {page === "Automations" && <Records />}
             {page === "Intelligence" && (
@@ -334,7 +357,7 @@ function Directory() {
               <label>
                 Stage
                 <select name="stage" defaultValue={b.stage}>
-                  {stages.map((s) => (
+                  {Array.from(new Set([...stages, b.stage])).map((s) => (
                     <option key={s}>{s}</option>
                   ))}
                 </select>

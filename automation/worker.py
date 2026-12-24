@@ -71,7 +71,21 @@ def tick():
                 j["id"],
             ):
                 return
-            if j["kind"] in ("Lead refresh", "Briefing"):
+            if j["kind"] == "Task":
+                from backend.sales import permitted, pause
+
+                work = rows(c, "select * from work where id=?", j["work_id"])
+                if (
+                    work
+                    and work[0]["kind"] == "Follow-up"
+                    and not permitted(c, j["bid"])
+                ):
+                    pause(c, j["bid"])
+                c.exec_driver_sql(
+                    "update work set notified=1 where id=? and state in ('PENDING','IN_PROGRESS')",
+                    (j["work_id"],),
+                )
+            elif j["kind"] in ("Lead refresh", "Briefing"):
                 run_job(c, j)
             elif j["kind"] == "Discovery":
                 records = ingest(c, text, True, False, url, j["id"])

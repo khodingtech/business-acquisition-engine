@@ -85,6 +85,61 @@ def run(folder):
             client.post(
                 "/api/import", json=dict(text=json.dumps(data), save=True)
             ).raise_for_status()
+            if "--sales" in sys.argv:
+                for batch in range(9):
+                    more = [dict(name=f"Synthetic CRM {batch}-{n}") for n in range(100)]
+                    client.post(
+                        "/api/import", json=dict(text=json.dumps(more), save=True)
+                    ).raise_for_status()
+                with engine.begin() as c:
+                    from intelligence.score import refresh
+
+                    refresh(c)
+                    c.exec_driver_sql(
+                        "insert into work(bid,employee,title,kind,due,priority) select id,1,'Synthetic','Task',unixepoch(),'High' from business"
+                    )
+                results["businesses"] = (
+                    client.get("/sales/board").raise_for_status().json()["total"]
+                )
+                assert results["businesses"] == 1000
+                for path in ["board", "profile?bid=42", "tasks", "analytics", "me"]:
+                    results[path + "_ms"] = measure(
+                        lambda: client.get("/sales/" + path).raise_for_status(), 11
+                    )
+                temporary = secrets.token_urlsafe()
+                login = "synthetic.sales"
+                client.post(
+                    "/sales/team",
+                    json=dict(login=login, password=temporary, role="Sales"),
+                ).raise_for_status()
+
+                def employee_token(password):
+                    return {
+                        "Authorization": client.post(
+                            "/session", json=dict(login=login, password=password)
+                        )
+                        .raise_for_status()
+                        .json()
+                    }
+
+                replacement = secrets.token_urlsafe()
+                client.post(
+                    "/sales/password",
+                    headers=employee_token(temporary),
+                    json=dict(current=temporary, password=replacement),
+                ).raise_for_status()
+                staff = employee_token(replacement)
+                results["employee_permissions_ms"] = measure(
+                    lambda: client.get("/sales/me", headers=staff).raise_for_status(),
+                    11,
+                )
+                with engine.connect() as c:
+                    results["timeline_ms"] = measure(
+                        lambda: c.exec_driver_sql(
+                            "select created,kind,detail from sales_event where bid=42 union all select created,kind,detail from activity where bid=42 order by created desc limit 50"
+                        ).all(),
+                        11,
+                    )
             process = psutil.Process(proc.pid)
             process.cpu_percent()
             results["overview_ms"] = measure(
